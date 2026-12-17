@@ -28,6 +28,10 @@ _Avoid_: blackout logic, tick (tick is the poll loop that evaluates the policy, 
 A persistent override that suppresses the Blackout Policy from showing blackout on any display, until explicitly turned off. Distinct from dismissing an active blackout — pause also prevents the *next* one from triggering.
 _Avoid_: pause (ambiguous alone — always say "Blackout Pause"), snooze
 
+**Warning**:
+The phase shortly before a Blackout, lasting a fixed lead (10s, capped at 25% of the idle threshold), during which selected displays show an amber edge glow, a "Screen off in Ns" countdown, and fade to black over the last 2.5s. Real input cancels it instantly; the meeting exemption and Blackout Pause suppress it.
+_Avoid_: alert, notification, prewarning (the warning is a phase of the idle clock, not a message)
+
 **Dismiss**:
-Ending an already-showing blackout for that one instance — via real input, the meeting exemption, or the Escape key — without affecting whether blackout can trigger again afterward.
+Ending an already-showing blackout for that one instance — via real input, the meeting exemption, or the Escape key — without affecting whether blackout can trigger again afterward. Dismiss is always instant: the fade belongs only to the Warning on the way into blackout, never to dismissal.
 _Avoid_: exit, close, hide (hide is the overlay window's mechanic, not the domain action)

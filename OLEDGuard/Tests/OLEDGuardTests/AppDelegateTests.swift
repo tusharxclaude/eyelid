@@ -24,19 +24,20 @@ final class AppDelegateTests: XCTestCase {
     private let thresholdKey = "com.oledguard.idleThresholdSeconds"
     private let pausedKey = "com.oledguard.isPaused"
     private let pauseExpiresAtKey = "com.oledguard.pauseExpiresAt"
+    private let warningStyleKey = "com.oledguard.warningStyle"
 
     private var savedValues: [String: Any?] = [:]
 
     override func setUp() {
         super.setUp()
-        for key in [thresholdKey, pausedKey, pauseExpiresAtKey] {
+        for key in [thresholdKey, pausedKey, pauseExpiresAtKey, warningStyleKey] {
             savedValues[key] = UserDefaults.standard.object(forKey: key)
             UserDefaults.standard.removeObject(forKey: key)
         }
     }
 
     override func tearDown() {
-        for key in [thresholdKey, pausedKey, pauseExpiresAtKey] {
+        for key in [thresholdKey, pausedKey, pauseExpiresAtKey, warningStyleKey] {
             if let value = savedValues[key] ?? nil {
                 UserDefaults.standard.set(value, forKey: key)
             } else {
@@ -57,11 +58,14 @@ final class AppDelegateTests: XCTestCase {
     private func makeDelegate(
         clock: TestClock,
         micActive: @escaping () -> Bool,
-        screens: [NSScreen]
+        screens: [NSScreen],
+        idleClock: IdleClock? = nil,
+        warning: WarningController = WarningController()
     ) -> AppDelegate {
         AppDelegate(
-            idleClock: IdleClock(now: clock.now),
+            idleClock: idleClock ?? IdleClock(now: clock.now),
             blackout: BlackoutController(),
+            warning: warning,
             micActiveProvider: micActive,
             selectedScreensProvider: { screens },
             now: clock.now,
@@ -162,5 +166,170 @@ final class AppDelegateTests: XCTestCase {
         delegate.tick()
 
         XCTAssertFalse(delegate.isBlackedOut)
+    }
+
+    // MARK: - Pre-blackout warning
+
+    func testWarningStartsInLastTenSecondsOfOneMinuteThresholdAndBlackoutReplacesIt() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
+        let warning = WarningController()
+        defer { warning.hide() }
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens, warning: warning)
+
+        clock.advance(by: 49)
+        delegate.tick()
+        XCTAssertFalse(delegate.isWarning)
+        XCTAssertFalse(delegate.isBlackedOut)
+
+        clock.advance(by: 1)
+        delegate.tick()
+        XCTAssertTrue(delegate.isWarning)
+        XCTAssertFalse(delegate.isBlackedOut)
+
+        clock.advance(by: 10)
+        delegate.tick()
+        XCTAssertTrue(delegate.isBlackedOut)
+        XCTAssertFalse(delegate.isWarning)
+    }
+
+    func testRealInputDuringWarningCancelsWarningAndBlackout() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
+        let idleClock = IdleClock(now: clock.now)
+        let warning = WarningController()
+        defer { warning.hide() }
+        let delegate = makeDelegate(
+            clock: clock, micActive: { false }, screens: screens, idleClock: idleClock, warning: warning
+        )
+
+        clock.advance(by: 55)
+        delegate.tick()
+        XCTAssertTrue(delegate.isWarning)
+
+        idleClock.markInputNow()
+        delegate.tick()
+
+        XCTAssertFalse(delegate.isWarning)
+        XCTAssertFalse(delegate.isBlackedOut)
+    }
+
+    func testNoWarningWhenMicActiveInWarningWindow() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
+        let warning = WarningController()
+        defer { warning.hide() }
+        let delegate = makeDelegate(clock: clock, micActive: { true }, screens: screens, warning: warning)
+
+        clock.advance(by: 55)
+        delegate.tick()
+
+        XCTAssertFalse(delegate.isWarning)
+        XCTAssertFalse(delegate.isBlackedOut)
+    }
+
+    func testNoWarningWhenPausedInWarningWindow() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
+        UserDefaults.standard.set(true, forKey: pausedKey)
+        let warning = WarningController()
+        defer { warning.hide() }
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens, warning: warning)
+
+        clock.advance(by: 55)
+        delegate.tick()
+
+        XCTAssertFalse(delegate.isWarning)
+        XCTAssertFalse(delegate.isBlackedOut)
+    }
+
+    func testWarningStyleOffShowsNoWarningButStillBlacksOut() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
+        UserDefaults.standard.set(WarningStyle.off.rawValue, forKey: warningStyleKey)
+        let warning = WarningController()
+        defer { warning.hide() }
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens, warning: warning)
+
+        clock.advance(by: 55)
+        delegate.tick()
+        XCTAssertFalse(delegate.isWarning)
+        XCTAssertEqual(warning.windowCount, 0)
+        XCTAssertFalse(delegate.isBlackedOut)
+
+        clock.advance(by: 5)
+        delegate.tick()
+        XCTAssertTrue(delegate.isBlackedOut)
+        XCTAssertFalse(delegate.isWarning)
+    }
+
+    // MARK: - Menu bar countdown
+
+    func testStatusTitleIsPlainOutsideLastMinute() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens)  // 5 min default
+
+        delegate.tick()
+
+        XCTAssertEqual(delegate.statusTitle, "◐")
+    }
+
+    func testStatusTitleShowsCountdownInLastMinuteAndClearsWhenMicActive() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
+        var micActive = false
+        let warning = WarningController()
+        defer { warning.hide() }
+        let delegate = makeDelegate(clock: clock, micActive: { micActive }, screens: screens, warning: warning)
+
+        clock.advance(by: 18)
+        delegate.tick()
+        XCTAssertEqual(delegate.statusTitle, "◐ 0:42")
+
+        micActive = true
+        delegate.tick()
+        XCTAssertEqual(delegate.statusTitle, "◐")
+    }
+
+    func testFormatCountdown() {
+        XCTAssertEqual(AppDelegate.formatCountdown(0), "0:00")
+        XCTAssertEqual(AppDelegate.formatCountdown(0.2), "0:01")
+        XCTAssertEqual(AppDelegate.formatCountdown(59), "0:59")
+        XCTAssertEqual(AppDelegate.formatCountdown(60), "1:00")
+        XCTAssertEqual(AppDelegate.formatCountdown(192), "3:12")
+    }
+
+    // MARK: - Menu status line
+
+    func testStatusLineTextWhenPaused() throws {
+        let screens = try requireScreens()
+        UserDefaults.standard.set(true, forKey: pausedKey)
+        let delegate = makeDelegate(clock: TestClock(), micActive: { false }, screens: screens)
+
+        XCTAssertEqual(delegate.statusLineText(), "Paused")
+    }
+
+    func testStatusLineTextWhenMicActive() throws {
+        let screens = try requireScreens()
+        let delegate = makeDelegate(clock: TestClock(), micActive: { true }, screens: screens)
+
+        XCTAssertEqual(delegate.statusLineText(), "Exempt — mic active")
+    }
+
+    func testStatusLineTextShowsBlackoutCountdown() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens)  // 5 min default
+
+        XCTAssertEqual(delegate.statusLineText(), "Blackout in 5:00")
+        clock.advance(by: 108)
+        XCTAssertEqual(delegate.statusLineText(), "Blackout in 3:12")
     }
 }

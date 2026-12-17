@@ -21,9 +21,10 @@ Native macOS menu bar app to protect a 34" OLED ultrawide (Dell/Alienware AW3426
 ## Feature 1 — Idle Blackout
 
 - Trigger: filtered idle clock exceeds threshold (configurable).
+- Pre-blackout warning: for a lead of 10s (capped at 25% of the threshold) before the trigger, selected displays show a soft amber edge glow (gentle pulse in the last 3s, skipped under Reduce Motion) and a "Screen off in Ns" countdown, fading to black over the last 2.5s. Styles: Edge Glow + Fade (default), Edge Glow, Fade to Black, Off. Any real input cancels it instantly; meeting exemption and Blackout Pause suppress it. Overlay is click-through and never activates the app.
 - Overlay: true black (`RGB 0,0,0`) full-screen window — zero photon emission, strictly better than any video loop.
 - Scope: **user-selected OLED displays only** (manual toggle per display in prefs — no EDID-based auto-detection; macOS has no public "is this OLED" API, and a lookup table isn't worth maintaining for one monitor).
-- Dismiss: any real (filtered) mouse/keyboard input → instant, no fade (OLED pixels switch near-instantly; a fade adds cost with no visual benefit).
+- Dismiss: any real (filtered) mouse/keyboard input → instant, no fade (OLED pixels switch near-instantly; a fade adds cost with no visual benefit). The fade exists only on the way in, in the pre-blackout warning; dismissal never fades.
 - Exemption: **meetings only, not general media playback** — checks whether the default input device is actively captured (`kAudioDevicePropertyDeviceIsRunningSomewhere` via CoreAudio, a public API). Chosen over the originally-considered private `MediaRemote` framework because `MediaRemote` reports *any* media playback (e.g. a YouTube video), which is broader than "in a meeting." Mic-active is used as a proxy for "meeting in progress" rather than identifying the specific app.
   - **Assumption to verify**: meeting apps (Teams/Zoom/etc.) keep the input device open while locally muted, for near-instant unmute — if an app instead releases the device on mute, muted meetings won't be exempted. Untested against real Teams usage.
   - **Known gap**: only checks the system *default* input device — a meeting app using a non-default mic (headset selected only inside that app) won't be caught.
