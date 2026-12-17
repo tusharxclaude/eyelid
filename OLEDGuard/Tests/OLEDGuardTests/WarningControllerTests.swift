@@ -95,8 +95,28 @@ final class WarningControllerTests: XCTestCase {
         XCTAssertFalse(controller.isShowing)
     }
 
+    func testBeamShowsOneWindowPerScreen() throws {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { throw XCTSkip("No screens available in this environment") }
+        let controller = WarningController()
+        defer { controller.hide() }
+
+        controller.show(on: screens, lead: 10, style: .beam)
+
+        XCTAssertEqual(controller.windowCount, screens.count)
+        XCTAssertFalse(controller.isAnyWindowKey)
+    }
+
+    func testBeamIncludesFadeAndCountdown() {
+        XCTAssertTrue(WarningStyle.beam.hasBeam)
+        XCTAssertTrue(WarningStyle.beam.hasFade)
+        XCTAssertTrue(WarningStyle.beam.hasCountdownPill)
+        XCTAssertFalse(WarningStyle.beam.hasGlow)
+        XCTAssertFalse(WarningStyle.fade.hasCountdownPill)
+    }
+
     func testStyleTitles() {
         XCTAssertEqual(WarningStyle.allCases.map(\.title),
-                       ["Edge Glow + Fade", "Edge Glow", "Fade to Black", "Off"])
+                       ["Edge Glow + Fade", "Edge Glow", "Countdown Beam", "Fade to Black", "Off"])
     }
 }

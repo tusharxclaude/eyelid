@@ -14,7 +14,7 @@ OLED panels can develop permanent burn-in from static content left on screen too
 ## Features
 
 - **Idle blackout** — after a configurable idle threshold, blacks out your selected OLED display(s) with true black (zero photon emission), dismissed instantly by any real keyboard/mouse input or the Escape key.
-- **Pre-blackout warning** — shortly before blackout, selected displays show a soft amber edge glow and a "Screen off in Ns" countdown, then fade to black. Any real input cancels it. Choose the style (Edge Glow, Fade, or Off) under **Warning Before Blackout** in the menu.
+- **Pre-blackout warning** — shortly before blackout, selected displays show a soft amber edge glow and a "Screen off in Ns" countdown, then fade to black. Any real input cancels it. Choose the style (Edge Glow, Countdown Beam, Fade, or Off) under **Warning Before Blackout** in the menu.
 - **Meeting exemption** — suppresses blackout while your default input device is actively captured (a proxy for "in a call"), so it won't fire mid-meeting even if you're not typing.
 - **Real-input filtering** — distinguishes genuine hardware input from synthetic/injected events (e.g. cursor-jiggler utilities), so those tools can't defeat the protection they're meant to bypass.
 - **Per-display selection** — choose which displays get blackout protection; multi-monitor setups with a mix of OLED and non-OLED panels are supported.

@@ -2,20 +2,24 @@ import AppKit
 import QuartzCore
 
 /// How the pre-blackout warning looks. `off` shows nothing at all.
+/// New cases go before `off` so the menu keeps "Off" last.
 enum WarningStyle: String, CaseIterable {
-    case glowAndFade, glow, fade, off
+    case glowAndFade, glow, beam, fade, off
 
     var title: String {
         switch self {
         case .glowAndFade: return "Edge Glow + Fade"
         case .glow: return "Edge Glow"
+        case .beam: return "Countdown Beam"
         case .fade: return "Fade to Black"
         case .off: return "Off"
         }
     }
 
     var hasGlow: Bool { self == .glowAndFade || self == .glow }
-    var hasFade: Bool { self == .glowAndFade || self == .fade }
+    var hasBeam: Bool { self == .beam }
+    var hasFade: Bool { self == .glowAndFade || self == .beam || self == .fade }
+    var hasCountdownPill: Bool { hasGlow || hasBeam }
 }
 
 /// Click-through, transparent overlay that must never take key status or
@@ -87,6 +91,12 @@ final class WarningController {
 
             if style.hasGlow {
                 configureGlow(in: window, root: root, lead: lead)
+            }
+            if style.hasBeam {
+                configureBeam(root: root, lead: lead)
+            }
+            if style.hasCountdownPill {
+                configurePill(in: window, root: root, lead: lead)
             }
             if style.hasFade {
                 configureFade(in: window, root: root, lead: lead)
@@ -170,8 +180,49 @@ final class WarningController {
             // control, or the glow would jump straight to full opacity.
             container.add(pulse, forKey: "pulse")
         }
+    }
 
-        configurePill(in: window, root: root, lead: lead)
+    /// A glowing line that traces the screen edge exactly once over the
+    /// lead, clockwise from top-center: when it closes the loop, the screen
+    /// goes black. The sweep *is* the countdown, so it isn't affected by
+    /// Reduce Motion (it's a progress indicator, not decoration).
+    private func configureBeam(root: NSView, lead: TimeInterval) {
+        let amber = NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.15, alpha: 1)
+        let inset: CGFloat = 6
+        let r = root.bounds.insetBy(dx: inset, dy: inset)
+        // Layer coordinates are bottom-left origin, so maxY is the top edge.
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: r.midX, y: r.maxY))
+        path.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        path.addLine(to: CGPoint(x: r.minX, y: r.minY))
+        path.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+        path.closeSubpath()
+
+        // A wide, faint stroke under a thin, bright one reads as a soft
+        // glow without a per-frame shadow over the whole screen.
+        for (width, alpha) in [(CGFloat(18), CGFloat(0.3)), (CGFloat(4), CGFloat(0.95))] {
+            let line = CAShapeLayer()
+            line.frame = root.bounds
+            line.path = path
+            line.fillColor = nil
+            line.strokeColor = amber.withAlphaComponent(alpha).cgColor
+            line.lineWidth = width
+            line.lineCap = .round
+            line.lineJoin = .round
+            line.strokeEnd = 1
+            // Above the fade layer, so the loop visibly closes on an
+            // already-black screen right before blackout takes over.
+            line.zPosition = 1001
+            root.layer?.addSublayer(line)
+
+            let sweep = CABasicAnimation(keyPath: "strokeEnd")
+            sweep.fromValue = 0
+            sweep.toValue = 1
+            sweep.duration = lead
+            sweep.timingFunction = CAMediaTimingFunction(name: .linear)
+            line.add(sweep, forKey: "sweep")
+        }
     }
 
     private func configurePill(in window: WarningWindow, root: NSView, lead: TimeInterval) {
