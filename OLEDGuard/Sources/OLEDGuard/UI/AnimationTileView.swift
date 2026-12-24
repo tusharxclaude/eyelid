@@ -31,7 +31,10 @@ struct AnimationTileView: NSViewRepresentable {
 final class AnimationTileNSView: NSView {
     private static let desktopSize = CGSize(width: 960, height: 600)
     private static let warningLead: TimeInterval = 5
-    private static let hold: TimeInterval = 0.8
+    /// Long enough on the desktop and short enough on black that a glance at
+    /// the gallery doesn't find mostly black tiles.
+    private static let desktopRest: TimeInterval = 1.8
+    private static let hold: TimeInterval = 0.4
 
     private var subject: AnimationTileView.Subject
     private let index: Int
@@ -146,7 +149,7 @@ final class AnimationTileNSView: NSView {
 
     private var lead: TimeInterval {
         switch subject {
-        case .animation(let animation): return animation.duration + 0.7
+        case .animation(let animation): return animation.duration + Self.desktopRest
         case .warning: return Self.warningLead
         }
     }
