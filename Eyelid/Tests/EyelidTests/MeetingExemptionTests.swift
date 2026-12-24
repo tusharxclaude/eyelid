@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import OLEDGuard
+@testable import Eyelid
 
 final class MeetingExemptionTests: XCTestCase {
     func testActiveWhenInputCapableAndRunning() {

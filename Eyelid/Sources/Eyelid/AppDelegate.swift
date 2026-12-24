@@ -60,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Whether the menu bar icon is greyed out, exposed for tests.
     private(set) var isStatusDimmed = false
 
+    // The "com.oledguard" prefix predates the rename to Eyelid; changing it
+    // would discard existing users' saved settings.
     private static let thresholdKey = "com.oledguard.idleThresholdSeconds"
     private static let pausedKey = "com.oledguard.isPaused"
     private static let pauseExpiresAtKey = "com.oledguard.pauseExpiresAt"
@@ -138,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         // A template image, so the system tints it for light/dark menu bars.
-        let icon = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "OLED Guard")
+        let icon = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "Eyelid")
         icon?.isTemplate = true
         item.button?.image = icon
         item.button?.imagePosition = .imageLeading
@@ -208,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         center.requestAuthorization(options: [.alert, .sound]) { _, error in
             if let error {
-                NSLog("[OLEDGuard] notification authorization failed: \(error)")
+                NSLog("[Eyelid] notification authorization failed: \(error)")
             }
         }
     }
@@ -286,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if BlackoutPolicy.shouldResetIdleClockOnExemptionEnd(wasExempt: wasExempt, isExempt: isExempt) {
             idleClock.markInputNow()
         }
-        NSLog("[OLEDGuard] exemption active: \(isExempt)")
+        NSLog("[Eyelid] exemption active: \(isExempt)")
         wasExempt = isExempt
     }
 
@@ -430,10 +432,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let alert = NSAlert()
         alert.messageText = "Input Monitoring Permission Needed"
         alert.informativeText =
-            "OLED Guard needs Input Monitoring access to detect real keyboard/mouse "
+            "Eyelid needs Input Monitoring access to detect real keyboard/mouse "
             + "activity (and ignore Amphetamine's synthetic cursor-jiggle). "
             + "Grant it in System Settings > Privacy & Security > Input Monitoring, "
-            + "then relaunch OLED Guard."
+            + "then relaunch Eyelid."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Quit")
         let response = alert.runModal()
@@ -509,7 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
         if !hotKey.register() {
-            NSLog("[OLEDGuard] could not register the blackout shortcut")
+            NSLog("[Eyelid] could not register the blackout shortcut")
         }
     }
 
@@ -600,7 +602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private static func postPauseExpiredNotification() {
         let content = UNMutableNotificationContent()
-        content.title = "OLED Guard"
+        content.title = "Eyelid"
         content.body = "Pause expired — blackout protection has resumed."
         content.categoryIdentifier = pauseExpiredCategoryIdentifier
         let request = UNNotificationRequest(
@@ -608,7 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         )
         UNUserNotificationCenter.current().add(request) { error in
             if let error {
-                NSLog("[OLEDGuard] failed to deliver pause-expired notification: \(error)")
+                NSLog("[Eyelid] failed to deliver pause-expired notification: \(error)")
             }
         }
     }

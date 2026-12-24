@@ -18,15 +18,15 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode.app
 
       - name: Build .app
-        working-directory: OLEDGuard
+        working-directory: Eyelid
         run: ./build.sh
 
       - name: Zip .app
-        working-directory: OLEDGuard
-        run: ditto -c -k --sequesterRsrc --keepParent OLEDGuard.app OLEDGuard.zip
+        working-directory: Eyelid
+        run: ditto -c -k --sequesterRsrc --keepParent Eyelid.app Eyelid.zip
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: OLEDGuard/OLEDGuard.zip
+          files: Eyelid/Eyelid.zip
           generate_release_notes: true

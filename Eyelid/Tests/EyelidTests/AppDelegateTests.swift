@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 
-@testable import OLEDGuard
+@testable import Eyelid
 
 /// A settable stand-in for wall-clock time, so tests can simulate elapsed
 /// idle time and pause-expiry deadlines deterministically.

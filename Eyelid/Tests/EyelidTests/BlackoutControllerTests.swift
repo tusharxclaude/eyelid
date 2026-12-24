@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 
-@testable import OLEDGuard
+@testable import Eyelid
 
 final class BlackoutControllerTests: XCTestCase {
     private func requireScreens() throws -> [NSScreen] {

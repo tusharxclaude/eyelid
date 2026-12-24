@@ -45,7 +45,7 @@ struct SettingsRootView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("OLED Guard")
+            Text("Eyelid")
                 .font(.title3.weight(.bold))
                 .foregroundColor(Theme.textPrimary)
                 .padding(.horizontal, 10)

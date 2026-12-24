@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 
-@testable import OLEDGuard
+@testable import Eyelid
 
 final class VideoExemptionTests: XCTestCase {
     private func assertion(_ type: String, level: Int = 255, process: String? = nil) -> [String: Any] {
@@ -29,7 +29,7 @@ final class VideoExemptionTests: XCTestCase {
     func testSkipsOwnProcessAndSystemDaemons() {
         let display = "PreventUserIdleDisplaySleep"
         let found = apps([
-            1: [assertion(display, process: "OLEDGuard")],
+            1: [assertion(display, process: "Eyelid")],
             2: [assertion(display, process: "coreaudiod")],
             3: [assertion(display, process: "powerd")],
             4: [assertion(display, process: "WindowServer")],

@@ -1,4 +1,4 @@
-# Contributing to OLED Guard
+# Contributing to Eyelid
 
 Thanks for considering a contribution.
 
@@ -12,18 +12,18 @@ Requires macOS 13+ and Xcode.
 
 ```bash
 git clone https://github.com/tusharxclaude/oled-protection.git
-cd oled-protection/OLEDGuard
+cd oled-protection/Eyelid
 swift build
 swift test
 ```
 
-`./build.sh` produces a runnable `OLEDGuard.app` for manual testing.
+`./build.sh` produces a runnable `Eyelid.app` for manual testing.
 
 ## Making changes
 
 1. Fork the repo and create a branch off `main`.
 2. Keep changes focused — a PR should do one thing.
-3. Add or update tests under `OLEDGuard/Tests/OLEDGuardTests` for any behavior change.
+3. Add or update tests under `Eyelid/Tests/EyelidTests` for any behavior change.
 4. Make sure `swift build` and `swift test` pass (CI runs both on every PR).
 5. Open a pull request describing the change and why it's needed.
 
@@ -33,4 +33,4 @@ Before proposing a significant change, skim [SPEC.md](SPEC.md) (feature spec, in
 
 ## Code style
 
-Follow the conventions already in the codebase (see `OLEDGuard/Sources/OLEDGuard/`) — dependency injection via initializer defaults for testability, and comments only where they explain a non-obvious *why*.
+Follow the conventions already in the codebase (see `Eyelid/Sources/Eyelid/`) — dependency injection via initializer defaults for testability, and comments only where they explain a non-obvious *why*.

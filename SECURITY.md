@@ -1,6 +1,6 @@
 # Security Policy
 
-OLED Guard requests **Input Monitoring** permission (via a `CGEventTap`) to detect real keyboard/mouse input. This is a privacy-sensitive permission, so we take security reports about how it's requested, used, or scoped seriously.
+Eyelid requests **Input Monitoring** permission (via a `CGEventTap`) to detect real keyboard/mouse input. This is a privacy-sensitive permission, so we take security reports about how it's requested, used, or scoped seriously.
 
 ## Reporting a vulnerability
 
@@ -15,7 +15,7 @@ Please include:
 
 ## Scope
 
-In scope: the OLED Guard app itself (event tap usage, permission handling, data it reads/stores) and its build/release pipeline (`.github/workflows/`).
+In scope: the Eyelid app itself (event tap usage, permission handling, data it reads/stores) and its build/release pipeline (`.github/workflows/`).
 
 Out of scope: third-party apps mentioned in the docs for compatibility reasons (e.g. Amphetamine), and macOS itself.
 

@@ -1,15 +1,17 @@
-# OLED Guard
+<img src="docs/images/icon.png" alt="Eyelid app icon: a closed eyelid with three lashes" width="128">
+
+# Eyelid
 
 A macOS menu bar app that protects an OLED display from burn-in by blacking it out when idle — without interrupting an active meeting.
 
 [![CI](https://github.com/tusharxclaude/oled-protection/actions/workflows/ci.yml/badge.svg)](https://github.com/tusharxclaude/oled-protection/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-<img src="docs/images/menu.png" alt="OLED Guard menu bar dropdown, showing the selected OLED display, blackout threshold, launch-at-login toggle, and pause control" width="280">
+<img src="docs/images/menu.png" alt="Eyelid menu bar dropdown, showing the selected OLED display, blackout threshold, launch-at-login toggle, and pause control" width="280">
 
 ## Why
 
-OLED panels can develop permanent burn-in from static content left on screen too long. Built-in screen savers and system idle timers don't distinguish "idle" from "faked activity" (e.g. cursor-jiggler apps used to keep a video call alive), and a naive idle timeout would black out the screen mid-meeting. OLED Guard solves both problems: it filters out synthetic input so only real hardware activity resets the idle clock, and it recognizes when a meeting's mic is active so blackout never interrupts a call.
+OLED panels can develop permanent burn-in from static content left on screen too long. Built-in screen savers and system idle timers don't distinguish "idle" from "faked activity" (e.g. cursor-jiggler apps used to keep a video call alive), and a naive idle timeout would black out the screen mid-meeting. Eyelid solves both problems: it filters out synthetic input so only real hardware activity resets the idle clock, and it recognizes when a meeting's mic is active so blackout never interrupts a call.
 
 ## Features
 
@@ -31,11 +33,15 @@ See [SPEC.md](SPEC.md) for the full design spec (including cut/future ideas) and
 
 ## Install
 
-Download the latest build from [Releases](https://github.com/tusharxclaude/oled-protection/releases), unzip, and move `OLEDGuard.app` to `/Applications`.
+Download the latest build from [Releases](https://github.com/tusharxclaude/oled-protection/releases), unzip, and move `Eyelid.app` to `/Applications`.
 
 The app is ad-hoc signed (not notarized), so macOS Gatekeeper will block the first launch — right-click the app and choose **Open** to bypass this once.
 
-On first launch, OLED Guard needs **Input Monitoring** permission to detect real keyboard/mouse activity (this is what lets it tell your actual input apart from a synthetic cursor-jiggler). Grant it in **System Settings → Privacy & Security → Input Monitoring**, then relaunch.
+On first launch, Eyelid needs **Input Monitoring** permission to detect real keyboard/mouse activity (this is what lets it tell your actual input apart from a synthetic cursor-jiggler). Grant it in **System Settings → Privacy & Security → Input Monitoring**, then relaunch.
+
+### Upgrading from OLED Guard
+
+Eyelid is the new name for OLED Guard. Quit OLED Guard and delete `OLEDGuard.app` before opening Eyelid, so you don't run both. Your settings carry over. You may need to grant Input Monitoring again, and check that **Launch at Login** is still on.
 
 Screen Recording is optional. Only Static Area Dimming and the CRT Squeeze animation need it, and macOS asks for it only when you turn one of them on. Blackout works without it. See [docs/adr/0005-screen-recording-optional-and-on-demand.md](docs/adr/0005-screen-recording-optional-and-on-demand.md).
 
@@ -45,16 +51,16 @@ Requires macOS 13+ and Xcode (Swift toolchain).
 
 ```bash
 git clone https://github.com/tusharxclaude/oled-protection.git
-cd oled-protection/OLEDGuard
+cd oled-protection/Eyelid
 ./build.sh
 ```
 
-This produces `OLEDGuard.app` in that directory, ad-hoc signed and ready to run.
+This produces `Eyelid.app` in that directory, ad-hoc signed and ready to run.
 
 ## Development
 
 ```bash
-cd OLEDGuard
+cd Eyelid
 swift build   # build
 swift test    # run the test suite
 ```

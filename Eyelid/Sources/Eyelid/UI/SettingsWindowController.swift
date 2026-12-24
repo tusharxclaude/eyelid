@@ -27,7 +27,7 @@ final class SettingsWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "OLED Guard"
+        window.title = "Eyelid"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = NSAppearance(named: .darkAqua)

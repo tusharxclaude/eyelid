@@ -1,4 +1,4 @@
-# OLED Guard — macOS App Spec (v1 / MVP)
+# Eyelid — macOS App Spec (v1 / MVP)
 
 Native macOS menu bar app to protect a 34" OLED ultrawide (Dell/Alienware AW3426DW) from burn-in without disrupting an always-active MS Teams session (kept awake via Amphetamine).
 

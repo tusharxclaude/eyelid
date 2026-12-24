@@ -61,7 +61,7 @@ final class BlackoutController {
         // out (often hours) means any background app that enables macOS
         // Secure Input during that window — there's no public API for
         // other apps to find who really owns it — gets misattributed to
-        // whoever is frontmost, which pinned it on OLEDGuard via Logitech
+        // whoever is frontmost, which pinned it on Eyelid via Logitech
         // Options. So stay non-key here.
         //
         // Only fall back to grabbing key-window status (needed for plain

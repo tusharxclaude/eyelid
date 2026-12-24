@@ -2,16 +2,16 @@
 import PackageDescription
 
 let package = Package(
-    name: "OLEDGuard",
+    name: "Eyelid",
     platforms: [.macOS(.v13)],
     targets: [
         .executableTarget(
-            name: "OLEDGuard",
-            path: "Sources/OLEDGuard"
+            name: "Eyelid",
+            path: "Sources/Eyelid"
         ),
         .testTarget(
-            name: "OLEDGuardTests",
-            dependencies: ["OLEDGuard"]
+            name: "EyelidTests",
+            dependencies: ["Eyelid"]
         ),
     ]
 )

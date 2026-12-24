@@ -1,4 +1,4 @@
-# OLED Guard
+# Eyelid
 
 Menu bar app that protects an OLED display from burn-in by blacking it out when idle, without disrupting an active meeting.
 

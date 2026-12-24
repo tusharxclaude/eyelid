@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import OLEDGuard
+@testable import Eyelid
 
 final class StaticAreaModelTests: XCTestCase {
     private func model(_ luminance: [Float], at time: TimeInterval = 0) -> StaticAreaModel {

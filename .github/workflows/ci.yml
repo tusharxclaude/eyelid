@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-15
     defaults:
       run:
-        working-directory: OLEDGuard
+        working-directory: Eyelid
     steps:
       - uses: actions/checkout@v4
 

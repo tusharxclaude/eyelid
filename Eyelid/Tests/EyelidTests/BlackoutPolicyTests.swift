@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import OLEDGuard
+@testable import Eyelid
 
 final class BlackoutPolicyTests: XCTestCase {
     func testBlacksOutWhenIdlePastThresholdUnpausedAndNoMic() {

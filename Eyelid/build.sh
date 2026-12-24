@@ -4,10 +4,10 @@ cd "$(dirname "$0")"
 
 swift build -c release --arch arm64 --arch x86_64
 
-APP=OLEDGuard.app
+APP=Eyelid.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/apple/Products/Release/OLEDGuard "$APP/Contents/MacOS/OLEDGuard"
+cp .build/apple/Products/Release/Eyelid "$APP/Contents/MacOS/Eyelid"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
@@ -39,4 +39,4 @@ fi
 codesign --force --deep --sign "$SIGN_IDENTITY" "$APP"
 
 echo "Built $APP"
-echo "First launch: System Settings > Privacy & Security > Input Monitoring > enable OLED Guard"
+echo "First launch: System Settings > Privacy & Security > Input Monitoring > enable Eyelid"
