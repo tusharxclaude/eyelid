@@ -15,11 +15,16 @@ OLED panels can develop permanent burn-in from static content left on screen too
 
 - **Idle blackout** — after a configurable idle threshold, blacks out your selected OLED display(s) with true black (zero photon emission), dismissed instantly by any real keyboard/mouse input or the Escape key.
 - **Pre-blackout warning** — for the last 10 seconds, a notch drops from the top of each selected display with a countdown ring. Any real input cancels it. Prefer something else? Pick Edge Glow, Countdown Beam, or Off in the gallery.
-- **Blackout animations** — the picture goes out like an old CRT television (or Iris Close, Pixel Dissolve, Melt, Venetian Blinds, Warp Out, Fade to Black, None). Pick one in **Settings → Animations**, a gallery where each plays as a live miniature and can be tried full screen. Reduce Motion always gets the plain fade.
+- **Blackout animations** — the picture goes out like an old CRT television (or Iris Close, Pixel Dissolve, Melt, Venetian Blinds, Warp Out, Fade to Black, None). CRT Squeeze squeezes the real picture, and needs Screen Recording; without it, it plays the plain CRT animation. Pick one in **Settings → Animations**, a gallery where each plays as a live miniature and can be tried full screen. Reduce Motion always gets the plain fade.
 - **Meeting exemption** — suppresses blackout while your default input device is actively captured (a proxy for "in a call"), so it won't fire mid-meeting even if you're not typing.
+- **Video exemption** — suppresses blackout while an app keeps the display awake for video or slides (public IOKit power assertions). Keep-awake utilities such as Amphetamine are ignored by default, and you can ignore other apps. When an exemption ends, the idle clock starts fresh.
+- **Menu bar cover** — optionally covers the menu bar on your selected displays, black or dimmed. It lifts while the pointer is over it. Off by default.
+- **Static area dimming** — off by default. Bright areas that stay unchanged for 2, 5 or 10 minutes darken by 20, 35 or 50%, and return when they change or the pointer comes near. Excluded apps are never dimmed. It needs Screen Recording; frames are compared in memory and never saved or sent. macOS may show its screen-recording indicator while it is on.
+- **Black out now** — blacks out at once from the panel or with ⌃⌥⌘B (you can switch the shortcut off). It ignores exemptions and ends on real input after a 1-second grace, or with Escape.
+- **Optional clock and screen time** — a drifting clock can be shown on the black screen (off by default). Screen time saved is shown in total and for the last 7 days, and is stored only on this Mac.
 - **Real-input filtering** — distinguishes genuine hardware input from synthetic/injected events (e.g. cursor-jiggler utilities), so those tools can't defeat the protection they're meant to bypass.
 - **Per-display selection** — choose which displays get blackout protection; multi-monitor setups with a mix of OLED and non-OLED panels are supported.
-- **Blackout Pause** — suspends protection for 30 minutes, or until you resume it. While paused, the menu bar icon is greyed out and counts down to when protection resumes.
+- **Blackout Pause** — suspends protection for 15 min, 30 min, 1 h or 2 h (your last choice is remembered), or until you resume it. Pausing also lifts the menu bar cover and static area dimming. While paused, the menu bar icon is greyed out and counts down to when protection resumes.
 - **Launch at login**, configurable idle thresholds, and a menu bar status item — no Dock icon.
 
 See [SPEC.md](SPEC.md) for the full design spec (including cut/future ideas) and [CONTEXT.md](CONTEXT.md) for the project's domain vocabulary.
@@ -31,6 +36,8 @@ Download the latest build from [Releases](https://github.com/tusharxclaude/oled-
 The app is ad-hoc signed (not notarized), so macOS Gatekeeper will block the first launch — right-click the app and choose **Open** to bypass this once.
 
 On first launch, OLED Guard needs **Input Monitoring** permission to detect real keyboard/mouse activity (this is what lets it tell your actual input apart from a synthetic cursor-jiggler). Grant it in **System Settings → Privacy & Security → Input Monitoring**, then relaunch.
+
+Screen Recording is optional. Only Static Area Dimming and the CRT Squeeze animation need it, and macOS asks for it only when you turn one of them on. Blackout works without it. See [docs/adr/0005-screen-recording-optional-and-on-demand.md](docs/adr/0005-screen-recording-optional-and-on-demand.md).
 
 ## Build from source
 

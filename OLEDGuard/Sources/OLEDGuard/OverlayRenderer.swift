@@ -60,7 +60,7 @@ enum OverlayRenderer {
     @discardableResult
     static func install(
         style: WarningStyle, animation: BlackoutAnimation, in root: CALayer,
-        geometry: OverlayGeometry, lead: TimeInterval, reduceMotion: Bool
+        geometry: OverlayGeometry, lead: TimeInterval, reduceMotion: Bool, snapshot: CGImage? = nil
     ) -> OverlayContent {
         let animation = animation.resolved(reduceMotion: reduceMotion)
         // Layers outside a view would otherwise animate each property set here.
@@ -89,7 +89,7 @@ enum OverlayRenderer {
             root.addSublayer(notch)
             label = notch.secondsLayer
         }
-        BlackoutAnimator.add(animation, to: root, lead: lead, scale: geometry.scale)
+        BlackoutAnimator.add(animation, to: root, lead: lead, scale: geometry.scale, snapshot: snapshot)
 
         let content = OverlayContent(label: label, format: format)
         content.update(remaining: lead)

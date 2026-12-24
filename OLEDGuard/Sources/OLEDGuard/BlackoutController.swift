@@ -11,17 +11,20 @@ final class BlackoutController {
     var onEscape: (() -> Void)?
 
     private var overlayWindows: [BlackoutWindow] = []
+    private var clockLayers: [DriftingClockLayer] = []
     private let hasInputMonitoringAccess: () -> Bool
 
     var isBlackedOut: Bool { !overlayWindows.isEmpty }
     var windowCount: Int { overlayWindows.count }
+    var clockCount: Int { clockLayers.count }
     var isAnyWindowKey: Bool { overlayWindows.contains { $0.isKeyWindow } }
 
     init(hasInputMonitoringAccess: @escaping () -> Bool = CGPreflightListenEventAccess) {
         self.hasInputMonitoringAccess = hasInputMonitoringAccess
     }
 
-    func show(on screens: [NSScreen]) {
+    /// `showClock` puts a `DriftingClockLayer` on each screen, stopped again by `hide()`.
+    func show(on screens: [NSScreen], showClock: Bool = false) {
         guard overlayWindows.isEmpty else { return }
 
         for screen in screens {
@@ -38,6 +41,13 @@ final class BlackoutController {
             window.ignoresMouseEvents = true
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
             window.onEscape = { [weak self] in self?.onEscape?() }
+            if showClock {
+                window.contentView?.wantsLayer = true
+                let clock = DriftingClockLayer(screenSize: screen.frame.size, scale: screen.backingScaleFactor)
+                window.contentView?.layer?.addSublayer(clock)
+                clock.start()
+                clockLayers.append(clock)
+            }
             overlayWindows.append(window)
         }
 
@@ -79,5 +89,10 @@ final class BlackoutController {
             window.orderOut(nil)
         }
         overlayWindows.removeAll()
+        for clock in clockLayers {
+            clock.stop()
+            clock.removeFromSuperlayer()
+        }
+        clockLayers.removeAll()
     }
 }

@@ -143,7 +143,7 @@ struct SwitchRow: View {
         HStack {
             Text(title)
                 .foregroundColor(Theme.textPrimary)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
             Spacer(minLength: 12)
             Toggle(title, isOn: Binding(get: { isOn }, set: { _ in toggle() }))

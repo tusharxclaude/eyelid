@@ -18,9 +18,9 @@ enum BlackoutPolicy {
         idleInterval: TimeInterval,
         threshold: TimeInterval,
         isPaused: Bool,
-        isMicActive: Bool
+        isExempt: Bool
     ) -> Bool {
-        !isPaused && !isMicActive && idleInterval >= threshold
+        !isPaused && !isExempt && idleInterval >= threshold
     }
 
     /// Lead time of the pre-blackout warning: 10s, but never more than 25%
@@ -38,9 +38,9 @@ enum BlackoutPolicy {
         threshold: TimeInterval,
         warningLead: TimeInterval,
         isPaused: Bool,
-        isMicActive: Bool
+        isExempt: Bool
     ) -> BlackoutPhase {
-        guard !isPaused, !isMicActive else { return .none }
+        guard !isPaused, !isExempt else { return .none }
         if idleInterval >= threshold { return .blackout }
         if warningLead > 0, idleInterval >= threshold - warningLead {
             return .warning(remaining: threshold - idleInterval)
@@ -48,16 +48,16 @@ enum BlackoutPolicy {
         return .none
     }
 
-    /// Idle time that builds up while a meeting exempts the blackout
+    /// Idle time that builds up while a meeting or video exempts the blackout
     /// doesn't reflect real inactivity going forward — the clock should
-    /// get a fresh window the moment the meeting ends, same reasoning as
-    /// the resume-from-pause reset in `AppDelegate`. `previousMicActive`
-    /// is `nil` on the very first tick (no meeting to have ended), which
+    /// get a fresh window the moment the exemption ends, same reasoning as
+    /// the resume-from-pause reset in `AppDelegate`. `wasExempt`
+    /// is `nil` on the very first tick (no exemption to have ended), which
     /// correctly yields `false` here.
-    static func shouldResetIdleClockOnMeetingEnd(
-        previousMicActive: Bool?, currentMicActive: Bool
+    static func shouldResetIdleClockOnExemptionEnd(
+        wasExempt: Bool?, isExempt: Bool
     ) -> Bool {
-        previousMicActive == true && !currentMicActive
+        wasExempt == true && !isExempt
     }
 
     /// Pause has a fixed lifetime rather than running indefinitely, so a

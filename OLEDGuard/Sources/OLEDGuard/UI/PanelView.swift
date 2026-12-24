@@ -10,13 +10,7 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             PanelStatus(status: model.statusModel)
 
-            Button {
-                model.togglePaused()
-            } label: {
-                Text(model.isPaused ? "Resume Now" : "Pause for 30 min")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeButtonStyle(prominent: model.isPaused))
+            PauseControl(model: model, fill: true)
 
             divider
 
@@ -49,12 +43,23 @@ struct PanelView: View {
             }
             .buttonStyle(.plain)
 
-            Button {
-                close()
-                model.preview(model.warningStyle, model.animation)
-            } label: {
-                Text("Preview blackout")
-                    .frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                Button {
+                    close()
+                    model.preview(model.warningStyle, model.animation)
+                } label: {
+                    Text("Preview")
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityLabel("Preview blackout")
+
+                Button {
+                    close()
+                    model.blackOutNow()
+                } label: {
+                    Text("Black out now")
+                        .frame(maxWidth: .infinity)
+                }
             }
             .buttonStyle(ThemeButtonStyle())
 

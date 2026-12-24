@@ -39,6 +39,7 @@ struct SettingsRootView: View {
         switch router.page {
         case .general: GeneralPage(model: model)
         case .animations: GalleryPage(model: model)
+        case .protection: ProtectionPage(model: model)
         }
     }
 
@@ -66,6 +67,24 @@ struct SettingsRootView: View {
     }
 }
 
+private extension SettingsPage {
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .animations: return "Animations"
+        case .protection: return "Protection"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general: return "gearshape"
+        case .animations: return "sparkles"
+        case .protection: return "shield"
+        }
+    }
+}
+
 private struct SidebarRow: View {
     let page: SettingsPage
     let isSelected: Bool
@@ -76,11 +95,11 @@ private struct SidebarRow: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Button(action: select) {
             HStack(spacing: 10) {
-                Image(systemName: page == .general ? "gearshape" : "sparkles")
+                Image(systemName: page.icon)
                     .foregroundColor(isSelected ? Theme.accent : Theme.textSecondary)
                     .frame(width: 18)
                     .accessibilityHidden(true)
-                Text(page == .general ? "General" : "Animations")
+                Text(page.title)
                     .foregroundColor(isSelected ? Theme.textPrimary : Theme.textSecondary)
                 Spacer(minLength: 0)
             }

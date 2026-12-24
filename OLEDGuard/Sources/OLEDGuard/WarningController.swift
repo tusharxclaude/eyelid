@@ -66,6 +66,14 @@ final class WarningController {
     /// Faster than the app's one-second poll, whose drift against the
     /// deadline would make the visible countdown skip or repeat numbers.
     private var countdownTimer: Timer?
+    /// Snapshot work still to happen for `crtSqueeze`.
+    private var snapshotTimers: [Timer] = []
+    /// Changes on `hide`, so that a late snapshot is dropped.
+    private var generation = 0
+
+    /// Seconds before the animation at which the picture is taken: late
+    /// enough to be current, early enough to arrive.
+    private static let snapshotHeadStart: TimeInterval = 0.6
 
     var isShowing: Bool { !windows.isEmpty }
     var windowCount: Int { windows.count }
@@ -77,6 +85,9 @@ final class WarningController {
         guard windows.isEmpty, style != .off || animation != .none else { return }
         let lead = max(lead, 0.1)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Without permission the animation is installed now and draws `crt`.
+        let wantsSnapshot =
+            animation.resolved(reduceMotion: reduceMotion).needsScreenRecording && ScreenCapture.isAllowed
 
         for screen in screens {
             let window = WarningWindow(
@@ -103,9 +114,12 @@ final class WarningController {
             overlay.frame = CGRect(origin: .zero, size: screen.frame.size)
             root.layer?.addSublayer(overlay)
             contents.append(OverlayRenderer.install(
-                style: style, animation: animation, in: overlay,
+                style: style, animation: wantsSnapshot ? BlackoutAnimation.none : animation, in: overlay,
                 geometry: OverlayGeometry(screen: screen), lead: lead, reduceMotion: reduceMotion
             ))
+            if wantsSnapshot {
+                addSqueeze(for: screen, to: overlay, lead: lead)
+            }
 
             windows.append(window)
             window.orderFrontRegardless()
@@ -119,6 +133,39 @@ final class WarningController {
         }
         RunLoop.main.add(timer, forMode: .common)
         countdownTimer = timer
+    }
+
+    /// Adds `crtSqueeze` to `overlay` once the snapshot is in, or `crt` if it
+    /// isn't by the time the animation has to start.
+    private func addSqueeze(for screen: NSScreen, to overlay: CALayer, lead: TimeInterval) {
+        let generation = self.generation
+        let deadline = CACurrentMediaTime() + lead
+        let start = lead - BlackoutAnimation.crtSqueeze.duration
+        var isAdded = false
+        let add: (CGImage?) -> Void = { [weak self, weak overlay] snapshot in
+            guard !isAdded, let self, generation == self.generation, let overlay else { return }
+            isAdded = true
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            BlackoutAnimator.add(
+                .crtSqueeze, to: overlay, lead: max(deadline - CACurrentMediaTime(), 0.01),
+                scale: screen.backingScaleFactor, snapshot: snapshot
+            )
+            CATransaction.commit()
+        }
+        schedule(after: max(0, start - Self.snapshotHeadStart)) {
+            ScreenCapture.snapshot(of: screen, completion: add)
+        }
+        // A very short lead still leaves the snapshot a moment.
+        schedule(after: max(start - 0.05, min(0.3, lead / 2))) {
+            add(nil)
+        }
+    }
+
+    private func schedule(after delay: TimeInterval, _ action: @escaping () -> Void) {
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in action() }
+        RunLoop.main.add(timer, forMode: .common)
+        snapshotTimers.append(timer)
     }
 
     private func update(remaining: TimeInterval) {
@@ -135,6 +182,9 @@ final class WarningController {
     func hide() {
         countdownTimer?.invalidate()
         countdownTimer = nil
+        snapshotTimers.forEach { $0.invalidate() }
+        snapshotTimers.removeAll()
+        generation += 1
         for window in windows {
             window.orderOut(nil)
         }

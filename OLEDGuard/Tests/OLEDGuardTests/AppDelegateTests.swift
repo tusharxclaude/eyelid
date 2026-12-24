@@ -28,6 +28,8 @@ final class AppDelegateTests: XCTestCase {
     private let animationKey = BlackoutAnimation.defaultsKey
 
     private var savedValues: [String: Any?] = [:]
+    /// Keeps test blackouts out of the real statistics.
+    private let statsDefaults = UserDefaults(suiteName: "com.oledguard.tests.appdelegate")!
 
     override func setUp() {
         super.setUp()
@@ -38,6 +40,7 @@ final class AppDelegateTests: XCTestCase {
     }
 
     override func tearDown() {
+        statsDefaults.removePersistentDomain(forName: "com.oledguard.tests.appdelegate")
         for key in [thresholdKey, pausedKey, pauseExpiresAtKey, warningStyleKey, animationKey] {
             if let value = savedValues[key] ?? nil {
                 UserDefaults.standard.set(value, forKey: key)
@@ -61,14 +64,18 @@ final class AppDelegateTests: XCTestCase {
         micActive: @escaping () -> Bool,
         screens: [NSScreen],
         idleClock: IdleClock? = nil,
-        warning: WarningController = WarningController()
+        warning: WarningController = WarningController(),
+        keepAwakeApps: @escaping () -> [AppItem] = { [] }
     ) -> AppDelegate {
         AppDelegate(
             idleClock: idleClock ?? IdleClock(now: clock.now),
             blackout: BlackoutController(),
             warning: warning,
             micActiveProvider: micActive,
+            keepAwakeAppsProvider: keepAwakeApps,
             selectedScreensProvider: { screens },
+            preferences: Preferences(),
+            stats: BlackoutStats(defaults: statsDefaults),
             now: clock.now,
             pauseExpiredNotifier: {}  // avoid touching UNUserNotificationCenter in tests
         )
@@ -154,7 +161,10 @@ final class AppDelegateTests: XCTestCase {
             idleClock: idleClock,
             blackout: BlackoutController(),
             micActiveProvider: { false },
+            keepAwakeAppsProvider: { [] },
             selectedScreensProvider: { screens },
+            preferences: Preferences(),
+            stats: BlackoutStats(defaults: statsDefaults),
             now: clock.now,
             pauseExpiredNotifier: {}
         )
@@ -166,6 +176,64 @@ final class AppDelegateTests: XCTestCase {
         idleClock.markInputNow()
         delegate.tick()
 
+        XCTAssertFalse(delegate.isBlackedOut)
+    }
+
+    // MARK: - Video exemption
+
+    func testAppKeepingDisplayAwakeHoldsOffBlackoutUntilItStops() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(5), forKey: thresholdKey)
+        var apps = [AppItem(id: "com.apple.Safari", name: "Safari")]
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens, keepAwakeApps: { apps })
+
+        delegate.tick()
+        clock.advance(by: 100)
+        delegate.tick()
+        XCTAssertFalse(delegate.isBlackedOut)
+
+        apps = []
+        delegate.tick()
+        XCTAssertFalse(delegate.isBlackedOut, "a finished film should give a fresh idle window")
+
+        clock.advance(by: 5)
+        delegate.tick()
+        XCTAssertTrue(delegate.isBlackedOut)
+    }
+
+    func testKeepAwakeUtilityDoesNotHoldOffBlackout() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(5), forKey: thresholdKey)
+        let amphetamine = AppItem(id: "com.if.Amphetamine", name: "Amphetamine")
+        let delegate = makeDelegate(
+            clock: clock, micActive: { false }, screens: screens, keepAwakeApps: { [amphetamine] }
+        )
+
+        clock.advance(by: 5)
+        delegate.tick()
+
+        XCTAssertTrue(delegate.isBlackedOut)
+    }
+
+    // MARK: - Black out now
+
+    func testBlackOutNowIsNotUndoneByTheIdleClock() throws {
+        let screens = try requireScreens()
+        UserDefaults.standard.set(BlackoutAnimation.none.rawValue, forKey: animationKey)
+        let delegate = makeDelegate(clock: TestClock(), micActive: { true }, screens: screens)
+
+        delegate.blackOutNow()
+        let shown = expectation(description: "blackout shown")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { shown.fulfill() }
+        wait(for: [shown], timeout: 2)
+        XCTAssertTrue(delegate.isBlackedOut)
+
+        delegate.tick()
+        XCTAssertTrue(delegate.isBlackedOut)
+
+        delegate.pause(for: 60)
         XCTAssertFalse(delegate.isBlackedOut)
     }
 
@@ -316,16 +384,16 @@ final class AppDelegateTests: XCTestCase {
         let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens)
         XCTAssertFalse(delegate.isStatusDimmed)
 
-        delegate.togglePaused()
+        delegate.pause(for: 30 * 60)
         XCTAssertTrue(delegate.isStatusDimmed)
         XCTAssertEqual(delegate.statusTitle, "30:00")
-        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Paused — resumes in 30:00")
+        XCTAssertEqual(delegate.protectionStatus(exemption: nil).headline, "Paused — resumes in 30:00")
 
         clock.advance(by: 48)
         delegate.tick()
         XCTAssertEqual(delegate.statusTitle, "29:12")
 
-        delegate.togglePaused()
+        delegate.resume()
         XCTAssertFalse(delegate.isStatusDimmed)
         XCTAssertEqual(delegate.statusTitle, "")
     }
@@ -333,7 +401,7 @@ final class AppDelegateTests: XCTestCase {
     func testPauseCountsDownAndExpiresWithNoDisplaySelected() {
         let clock = TestClock()
         let delegate = makeDelegate(clock: clock, micActive: { false }, screens: [])
-        delegate.togglePaused()
+        delegate.pause(for: 30 * 60)
 
         clock.advance(by: 60)
         delegate.tick()
@@ -352,14 +420,14 @@ final class AppDelegateTests: XCTestCase {
         UserDefaults.standard.set(true, forKey: pausedKey)
         let delegate = makeDelegate(clock: TestClock(), micActive: { false }, screens: screens)
 
-        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Paused")
+        XCTAssertEqual(delegate.protectionStatus(exemption: nil).headline, "Paused")
     }
 
     func testStatusHeadlineWhenMicActive() throws {
         let screens = try requireScreens()
         let delegate = makeDelegate(clock: TestClock(), micActive: { true }, screens: screens)
 
-        XCTAssertEqual(delegate.protectionStatus(isMicActive: true).headline, "Exempt — mic active")
+        XCTAssertEqual(delegate.protectionStatus(exemption: .microphone).headline, "Exempt — mic active")
     }
 
     func testStatusHeadlineShowsBlackoutCountdown() throws {
@@ -367,9 +435,9 @@ final class AppDelegateTests: XCTestCase {
         let clock = TestClock()
         let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens)  // 5 min default
 
-        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Blackout in 5:00")
+        XCTAssertEqual(delegate.protectionStatus(exemption: nil).headline, "Blackout in 5:00")
         clock.advance(by: 108)
-        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Blackout in 3:12")
-        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).fractionLeft ?? 0, 0.64, accuracy: 0.001)
+        XCTAssertEqual(delegate.protectionStatus(exemption: nil).headline, "Blackout in 3:12")
+        XCTAssertEqual(delegate.protectionStatus(exemption: nil).fractionLeft ?? 0, 0.64, accuracy: 0.001)
     }
 }

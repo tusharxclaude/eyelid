@@ -219,7 +219,8 @@ final class AnimationTileNSView: NSView {
                 in: root,
                 geometry: OverlayGeometry(size: Self.desktopSize, scale: window?.backingScaleFactor ?? 2),
                 lead: lead,
-                reduceMotion: false
+                reduceMotion: false,
+                snapshot: animation.needsScreenRecording ? Self.desktopSnapshot : nil
             )
         }
     }
@@ -264,6 +265,23 @@ final class AnimationTileNSView: NSView {
     }
 
     // MARK: - Mock desktop
+
+    /// Stands in for the screen capture `crtSqueeze` squeezes.
+    private static let desktopSnapshot: CGImage? = {
+        let desktop = CALayer()
+        let size = AnimationTileNSView.desktopSize
+        desktop.frame = CGRect(origin: .zero, size: size)
+        AnimationTileNSView.drawDesktop(in: desktop)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: Int(size.width), height: Int(size.height),
+                  bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return nil }
+        desktop.render(in: context)
+        return context.makeImage()
+    }()
 
     /// Layer coordinates are bottom-left origin.
     private static func drawDesktop(in host: CALayer) {

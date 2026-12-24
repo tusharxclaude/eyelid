@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Status, protected displays, Idle threshold and launch at login.
+/// Status, protected displays, behaviour and screen time saved.
 struct GeneralPage: View {
     @ObservedObject var model: AppModel
 
@@ -11,7 +11,7 @@ struct GeneralPage: View {
                 .foregroundColor(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
-            StatusHero(status: model.statusModel, isPaused: model.isPaused, togglePaused: { model.togglePaused() })
+            StatusHero(status: model.statusModel, model: model)
 
             SectionLabel("OLED Displays")
                 .padding(.top, 10)
@@ -40,16 +40,31 @@ struct GeneralPage: View {
                     SwitchRow(title: "Launch at login", isOn: model.launchAtLogin) {
                         model.toggleLaunchAtLogin()
                     }
+                    SwitchRow(
+                        title: "Shortcut to black out now (\(GlobalHotKey.title))",
+                        isOn: model.preferences.blackoutShortcutEnabled
+                    ) {
+                        model.change(\.blackoutShortcutEnabled, to: !model.preferences.blackoutShortcutEnabled)
+                    }
+                    SwitchRow(title: "Show a drifting clock while blacked out", isOn: model.preferences.showClock) {
+                        model.change(\.showClock, to: !model.preferences.showClock)
+                    }
+                    Text("The clock keeps a few pixels lit.")
+                        .font(.callout)
+                        .foregroundColor(Theme.textTertiary)
                 }
             }
+
+            SectionLabel("Screen time saved")
+                .padding(.top, 10)
+            ScreenTimeCard(week: model.blackoutWeek, total: model.blackoutTotal)
         }
     }
 }
 
 private struct StatusHero: View {
     @ObservedObject var status: StatusModel
-    let isPaused: Bool
-    let togglePaused: () -> Void
+    let model: AppModel
 
     var body: some View {
         Card {
@@ -59,10 +74,68 @@ private struct StatusHero: View {
                     .font(.title3.weight(.semibold).monospacedDigit())
                     .foregroundColor(Theme.textPrimary)
                 Spacer(minLength: 8)
-                Button(isPaused ? "Resume Now" : "Pause for 30 min", action: togglePaused)
-                    .buttonStyle(ThemeButtonStyle(prominent: isPaused))
+                PauseControl(model: model)
             }
         }
+    }
+}
+
+private struct ScreenTimeCard: View {
+    let week: [DaySeconds]
+    let total: TimeInterval
+
+    private let barHeight: CGFloat = 48
+
+    var body: some View {
+        Card {
+            if total <= 0 {
+                Text("Nothing yet. Time your screen spends blacked out will add up here.")
+                    .font(.callout)
+                    .foregroundColor(Theme.textSecondary)
+            } else {
+                HStack(alignment: .bottom, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Self.duration(total))
+                            .font(.title2.weight(.semibold).monospacedDigit())
+                            .foregroundColor(Theme.textPrimary)
+                        Text("Blacked out in total")
+                            .font(.callout)
+                            .foregroundColor(Theme.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    bars
+                }
+            }
+        }
+    }
+
+    private var bars: some View {
+        let longest = max(week.map(\.seconds).max() ?? 0, 1)
+        return HStack(alignment: .bottom, spacing: 8) {
+            ForEach(week) { entry in
+                VStack(spacing: 4) {
+                    Capsule()
+                        .fill(entry.seconds > 0 ? Theme.accent : Theme.cardStroke)
+                        .frame(width: 8, height: max(3, barHeight * CGFloat(entry.seconds / longest)))
+                        .frame(height: barHeight, alignment: .bottom)
+                    Text(entry.day.formatted(.dateTime.weekday(.narrow)))
+                        .font(.caption2)
+                        .foregroundColor(Theme.textTertiary)
+                }
+                .frame(width: 18)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    "\(entry.day.formatted(.dateTime.weekday(.wide))): \(Self.duration(entry.seconds))"
+                )
+            }
+        }
+    }
+
+    private static func duration(_ seconds: TimeInterval) -> String {
+        let minutes = Int(seconds) / 60
+        if minutes == 0 { return seconds > 0 ? "Under a minute" : "0 min" }
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60) h \(minutes % 60) min"
     }
 }
 

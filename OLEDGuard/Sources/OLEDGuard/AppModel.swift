@@ -42,12 +42,25 @@ final class AppModel: ObservableObject {
     @Published var animation: BlackoutAnimation = .crt
     @Published var isPaused = false
     @Published var launchAtLogin = false
+    @Published var preferences = Preferences()
+    /// Whether macOS has granted Screen Recording.
+    @Published var hasScreenRecording = false
+    /// Apps keeping the display awake right now, ignored ones included.
+    @Published var keepAwakeApps: [AppItem] = []
+    /// Seconds of blackout per day, oldest first, ending today: 7 entries.
+    @Published var blackoutWeek: [DaySeconds] = []
+    @Published var blackoutTotal: TimeInterval = 0
 
     var toggleDisplay: (DisplayItem.ID) -> Void = { _ in }
     var setThreshold: (TimeInterval) -> Void = { _ in }
     var setWarningStyle: (WarningStyle) -> Void = { _ in }
     var setAnimation: (BlackoutAnimation) -> Void = { _ in }
-    var togglePaused: () -> Void = {}
+    /// Pauses for the given length, which also becomes the default.
+    var pause: (TimeInterval) -> Void = { _ in }
+    var resume: () -> Void = {}
+    var updatePreferences: (Preferences) -> Void = { _ in }
+    var requestScreenRecording: () -> Void = {}
+    var blackOutNow: () -> Void = {}
     var toggleLaunchAtLogin: () -> Void = {}
     /// Plays a combination full screen, without changing the settings.
     var preview: (WarningStyle, BlackoutAnimation) -> Void = { _, _ in }
@@ -55,7 +68,20 @@ final class AppModel: ObservableObject {
     var quit: () -> Void = {}
 }
 
+struct AppItem: Identifiable, Equatable {
+    /// Bundle identifier, or process name when there is none.
+    let id: String
+    let name: String
+}
+
+struct DaySeconds: Identifiable, Equatable {
+    /// Start of the day, local time.
+    let day: Date
+    let seconds: TimeInterval
+    var id: Date { day }
+}
+
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, animations
+    case general, animations, protection
     var id: String { rawValue }
 }

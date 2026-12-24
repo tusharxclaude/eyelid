@@ -6,7 +6,7 @@ final class BlackoutPolicyTests: XCTestCase {
     func testBlacksOutWhenIdlePastThresholdUnpausedAndNoMic() {
         XCTAssertTrue(
             BlackoutPolicy.shouldBlackout(
-                idleInterval: 300, threshold: 300, isPaused: false, isMicActive: false
+                idleInterval: 300, threshold: 300, isPaused: false, isExempt: false
             )
         )
     }
@@ -14,7 +14,7 @@ final class BlackoutPolicyTests: XCTestCase {
     func testStaysLitWhenBelowThreshold() {
         XCTAssertFalse(
             BlackoutPolicy.shouldBlackout(
-                idleInterval: 299, threshold: 300, isPaused: false, isMicActive: false
+                idleInterval: 299, threshold: 300, isPaused: false, isExempt: false
             )
         )
     }
@@ -22,7 +22,7 @@ final class BlackoutPolicyTests: XCTestCase {
     func testStaysLitWhenPaused() {
         XCTAssertFalse(
             BlackoutPolicy.shouldBlackout(
-                idleInterval: 600, threshold: 300, isPaused: true, isMicActive: false
+                idleInterval: 600, threshold: 300, isPaused: true, isExempt: false
             )
         )
     }
@@ -30,7 +30,7 @@ final class BlackoutPolicyTests: XCTestCase {
     func testStaysLitWhenMicActive() {
         XCTAssertFalse(
             BlackoutPolicy.shouldBlackout(
-                idleInterval: 600, threshold: 300, isPaused: false, isMicActive: true
+                idleInterval: 600, threshold: 300, isPaused: false, isExempt: true
             )
         )
     }
@@ -38,8 +38,8 @@ final class BlackoutPolicyTests: XCTestCase {
     func testResetsIdleClockWhenMeetingEnds() {
         // Dropped off a Teams call: mic was active, now isn't.
         XCTAssertTrue(
-            BlackoutPolicy.shouldResetIdleClockOnMeetingEnd(
-                previousMicActive: true, currentMicActive: false
+            BlackoutPolicy.shouldResetIdleClockOnExemptionEnd(
+                wasExempt: true, isExempt: false
             )
         )
     }
@@ -47,32 +47,32 @@ final class BlackoutPolicyTests: XCTestCase {
     func testDoesNotResetOnFirstTickWithNoPriorMeeting() {
         // App just launched — nil means "nothing to have ended," not "was active."
         XCTAssertFalse(
-            BlackoutPolicy.shouldResetIdleClockOnMeetingEnd(
-                previousMicActive: nil, currentMicActive: false
+            BlackoutPolicy.shouldResetIdleClockOnExemptionEnd(
+                wasExempt: nil, isExempt: false
             )
         )
     }
 
     func testDoesNotResetWhenMeetingStarts() {
         XCTAssertFalse(
-            BlackoutPolicy.shouldResetIdleClockOnMeetingEnd(
-                previousMicActive: false, currentMicActive: true
+            BlackoutPolicy.shouldResetIdleClockOnExemptionEnd(
+                wasExempt: false, isExempt: true
             )
         )
     }
 
     func testDoesNotResetWhileStillInMeeting() {
         XCTAssertFalse(
-            BlackoutPolicy.shouldResetIdleClockOnMeetingEnd(
-                previousMicActive: true, currentMicActive: true
+            BlackoutPolicy.shouldResetIdleClockOnExemptionEnd(
+                wasExempt: true, isExempt: true
             )
         )
     }
 
     func testDoesNotResetWhileStillOutOfMeeting() {
         XCTAssertFalse(
-            BlackoutPolicy.shouldResetIdleClockOnMeetingEnd(
-                previousMicActive: false, currentMicActive: false
+            BlackoutPolicy.shouldResetIdleClockOnExemptionEnd(
+                wasExempt: false, isExempt: false
             )
         )
     }
@@ -116,7 +116,7 @@ final class BlackoutPolicyTests: XCTestCase {
     ) -> BlackoutPhase {
         BlackoutPolicy.phase(
             idleInterval: idle, threshold: threshold, warningLead: lead,
-            isPaused: paused, isMicActive: mic
+            isPaused: paused, isExempt: mic
         )
     }
 
@@ -165,7 +165,7 @@ final class BlackoutPolicyTests: XCTestCase {
                     XCTAssertEqual(
                         phase(idle, paused: paused, mic: mic) == .blackout,
                         BlackoutPolicy.shouldBlackout(
-                            idleInterval: idle, threshold: 60, isPaused: paused, isMicActive: mic
+                            idleInterval: idle, threshold: 60, isPaused: paused, isExempt: mic
                         )
                     )
                 }

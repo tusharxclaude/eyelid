@@ -1,6 +1,19 @@
 import AppKit
 import UserNotifications
 
+/// Why blackout is being held off.
+enum Exemption: Equatable {
+    case microphone
+    case app(String)
+
+    var headline: String {
+        switch self {
+        case .microphone: return "Exempt — mic active"
+        case .app(let name): return "Exempt — \(name) keeps the display on"
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let idleClock: IdleClock
     private let blackout: BlackoutController
@@ -14,13 +27,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var previewTimer: Timer?
     private var pollTimer: Timer?
     private var statusItem: NSStatusItem?
-    private var lastKnownMicActive: Bool?
+    private let menuBarCover = MenuBarCoverController()
+    private let staticDimmer = StaticAreaDimmer()
+    private let hotKey = GlobalHotKey()
+    private let stats: BlackoutStats
+    private var preferences: Preferences
+    /// nil until the first tick has looked.
+    private var wasExempt: Bool?
+    private var exemption: Exemption?
+    private var lastTick: Date?
+
+    /// Set while a blackout the user asked for is starting or showing. It
+    /// ignores the idle clock and exemptions and ends on real input, but not
+    /// before `acceptsInputFrom`: releasing the shortcut's keys, or the mouse
+    /// settling after the click, is real input too.
+    private var manualBlackout: (acceptsInputFrom: Date, timer: Timer?)?
 
     /// Real system dependencies by default; overridable so `tick()`'s
     /// orchestration (meeting-end idle reset, pause-expiry-then-blackout
     /// ordering, show/hide edge-triggering) can run deterministically in
     /// tests instead of against live CoreAudio/AppKit/wall-clock state.
     private let micActiveProvider: () -> Bool
+    private let keepAwakeAppsProvider: () -> [AppItem]
     private let selectedScreensProvider: () -> [NSScreen]
     private let now: () -> Date
     private let pauseExpiredNotifier: () -> Void
@@ -42,7 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// Pause auto-expires rather than running indefinitely, so a forgotten
     /// pause can't silently leave OLED protection off forever.
-    private static let pauseDuration: TimeInterval = 30 * 60
+    private var pauseDuration: TimeInterval { preferences.pauseLength }
+    private static let manualInputGrace: TimeInterval = 1
     private static let extendPauseActionIdentifier = "com.oledguard.extendPause"
     private static let pauseExpiredCategoryIdentifier = "com.oledguard.pauseExpired"
 
@@ -51,7 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         blackout: BlackoutController = BlackoutController(),
         warning: WarningController = WarningController(),
         micActiveProvider: @escaping () -> Bool = MeetingExemption.isMicrophoneActive,
+        keepAwakeAppsProvider: @escaping () -> [AppItem] = VideoExemption.keepAwakeApps,
         selectedScreensProvider: @escaping () -> [NSScreen] = DisplayPrefs.selectedScreens,
+        preferences: Preferences = .load(),
+        stats: BlackoutStats = BlackoutStats(),
         now: @escaping () -> Date = Date.init,
         pauseExpiredNotifier: @escaping () -> Void = AppDelegate.postPauseExpiredNotification
     ) {
@@ -59,7 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         self.blackout = blackout
         self.warning = warning
         self.micActiveProvider = micActiveProvider
+        self.keepAwakeAppsProvider = keepAwakeAppsProvider
         self.selectedScreensProvider = selectedScreensProvider
+        self.preferences = preferences
+        self.stats = stats
         self.now = now
         self.pauseExpiredNotifier = pauseExpiredNotifier
         super.init()
@@ -114,6 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         connectModel()
         refreshModel()
+        hotKey.onPress = { [weak self] in self?.blackOutNow() }
+        updateHotKey()
         updateStatus()
         setUpNotifications()
 
@@ -143,13 +180,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         pollTimer = timer
     }
 
+    /// Screen Recording may have been granted in System Settings meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        refreshModel()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        stats.flush()
+    }
+
     private func setUpNotifications() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
 
         let extendAction = UNNotificationAction(
             identifier: Self.extendPauseActionIdentifier,
-            title: "Extend 30 more minutes",
+            title: "Pause Again",
             options: []
         )
         let category = UNNotificationCategory(
@@ -168,6 +214,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func tick() {
+        let date = now()
+        if blackout.isBlackedOut, let lastTick {
+            // Capped, so sleeping while blacked out doesn't count the night.
+            stats.add(min(date.timeIntervalSince(lastTick), 2), at: date)
+        }
+        lastTick = date
+
         // Runs even with no display selected: the pause countdown in the
         // menu bar still has to move, and end.
         if isPaused, BlackoutPolicy.isPauseExpired(pauseExpiresAt: pauseExpiresAt, now: now()) {
@@ -181,15 +234,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         idleClock.pollSecureInputFallback()
 
-        let micActive = micActiveProvider()
-        if micActive != lastKnownMicActive {
-            if BlackoutPolicy.shouldResetIdleClockOnMeetingEnd(
-                previousMicActive: lastKnownMicActive, currentMicActive: micActive
-            ) {
-                idleClock.markInputNow()
-            }
-            NSLog("[OLEDGuard] meeting exemption active: \(micActive)")
-            lastKnownMicActive = micActive
+        updateExemption()
+        if manualBlackout != nil {
+            updateStatus()
+            return
         }
 
         let idle = idleClock.idleInterval
@@ -199,34 +247,104 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             threshold: threshold,
             warningLead: BlackoutPolicy.warningLead(forThreshold: threshold),
             isPaused: isPaused,
-            isMicActive: micActive
+            isExempt: exemption != nil
         )
 
         switch phase {
         case .none:
             warning.hide()
-            if blackout.isBlackedOut { blackout.hide() }
+            if blackout.isBlackedOut { endBlackout() }
         case .warning(let remaining):
-            if blackout.isBlackedOut { blackout.hide() }
+            if blackout.isBlackedOut { endBlackout() }
             // Lead is the time actually left, so the glow ramp and fade
             // still end on time if the warning starts mid-way (e.g. the
             // style was switched on, or a tick ran late).
             warning.show(on: selectedScreens, lead: remaining, style: warningStyle, animation: blackoutAnimation)
         case .blackout:
-            if !blackout.isBlackedOut { blackout.show(on: selectedScreens) }
+            if !blackout.isBlackedOut { blackout.show(on: selectedScreens, showClock: preferences.showClock) }
             // After the blackout is up, so there's no lit frame in between.
             warning.hide()
         }
 
-        updateStatus(isMicActive: micActive)
+        updateStatus()
     }
 
-    /// Everything that shows the current state: menu bar, panel, settings.
-    private func updateStatus(isMicActive: Bool? = nil) {
-        let status = protectionStatus(isMicActive: isMicActive ?? micActiveProvider())
+    private func updateExemption() {
+        let keepAwakeApps = preferences.exemptVideo ? keepAwakeAppsProvider() : []
+        if model.keepAwakeApps != keepAwakeApps { model.keepAwakeApps = keepAwakeApps }
+
+        if micActiveProvider() {
+            exemption = .microphone
+        } else if let app = VideoExemption.blockingApp(in: keepAwakeApps, ignoring: preferences.videoIgnoredApps) {
+            exemption = .app(app.name)
+        } else {
+            exemption = nil
+        }
+
+        let isExempt = exemption != nil
+        guard isExempt != wasExempt else { return }
+        if BlackoutPolicy.shouldResetIdleClockOnExemptionEnd(wasExempt: wasExempt, isExempt: isExempt) {
+            idleClock.markInputNow()
+        }
+        NSLog("[OLEDGuard] exemption active: \(isExempt)")
+        wasExempt = isExempt
+    }
+
+    /// Hides a blackout that has run and shows its time in the statistics.
+    private func endBlackout() {
+        blackout.hide()
+        refreshStats()
+    }
+
+    private func refreshStats() {
+        model.blackoutWeek = stats.week(endingAt: now())
+        model.blackoutTotal = stats.total
+    }
+
+    // MARK: - Black out now
+
+    func blackOutNow() {
+        guard manualBlackout == nil, !blackout.isBlackedOut else { return }
+        let selected = selectedScreensProvider()
+        let screens = selected.isEmpty ? [NSScreen.main].compactMap { $0 } : selected
+        guard !screens.isEmpty else { return }
+
+        previewTimer?.invalidate()
+        preview.hide()
+        warning.hide()
+        let animation = blackoutAnimation
+        // The extra time lets the picture be captured before it is squeezed.
+        let lead = animation.duration + (animation.needsScreenRecording ? 0.7 : 0)
+        warning.show(on: screens, lead: lead, style: .off, animation: animation)
+        let timer = Timer(timeInterval: lead, repeats: false) { [weak self] _ in
+            guard let self, self.manualBlackout != nil else { return }
+            self.blackout.show(on: screens, showClock: self.preferences.showClock)
+            self.warning.hide()
+            self.updateStatus()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        manualBlackout = (now().addingTimeInterval(Self.manualInputGrace), timer)
+    }
+
+    private func endManualBlackout() {
+        manualBlackout?.timer?.invalidate()
+        manualBlackout = nil
+    }
+
+    /// Everything that depends on the current state: menu bar icon, panel,
+    /// settings, menu bar cover and static-area dimming.
+    private func updateStatus() {
+        let status = protectionStatus(exemption: exemption)
         if model.statusModel.status != status { model.statusModel.status = status }
         let isCountingDown = status.kind == .watching || status.kind == .warning
         updateStatusItem(untilBlackout: isCountingDown ? idleThreshold - idleClock.idleInterval : nil)
+
+        let screens = selectedScreensProvider()
+        menuBarCover.update(style: isPaused ? .off : preferences.menuBarCover, screens: screens)
+        staticDimmer.update(
+            preferences: preferences, screens: screens,
+            isSuspended: isPaused || blackout.isBlackedOut || warning.isShowing || preview.isShowing
+        )
     }
 
     /// Paused: greyed-out icon with the time until protection resumes.
@@ -256,7 +374,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    func protectionStatus(isMicActive: Bool) -> ProtectionStatus {
+    func protectionStatus(exemption: Exemption?) -> ProtectionStatus {
+        if blackout.isBlackedOut {
+            return ProtectionStatus(kind: .blackedOut, headline: "Blacked out", fractionLeft: nil)
+        }
         if isPaused {
             guard let pauseExpiresAt else {
                 return ProtectionStatus(kind: .paused, headline: "Paused", fractionLeft: nil)
@@ -264,17 +385,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             let left = pauseExpiresAt.timeIntervalSince(now())
             return ProtectionStatus(
                 kind: .paused, headline: "Paused — resumes in " + Self.formatCountdown(left),
-                fractionLeft: min(1, max(0, left / Self.pauseDuration))
+                fractionLeft: min(1, max(0, left / pauseDuration))
             )
         }
         if selectedScreensProvider().isEmpty {
             return ProtectionStatus(kind: .noDisplay, headline: "No OLED display selected", fractionLeft: nil)
         }
-        if isMicActive {
-            return ProtectionStatus(kind: .exempt, headline: "Exempt — mic active", fractionLeft: nil)
-        }
-        if blackout.isBlackedOut {
-            return ProtectionStatus(kind: .blackedOut, headline: "Blacked out", fractionLeft: nil)
+        if let exemption {
+            return ProtectionStatus(kind: .exempt, headline: exemption.headline, fractionLeft: nil)
         }
         let left = idleThreshold - idleClock.idleInterval
         return ProtectionStatus(
@@ -291,18 +409,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func handleRealInput() {
-        warning.hide()
-        if blackout.isBlackedOut {
-            blackout.hide()
+        if let manualBlackout {
+            guard now() >= manualBlackout.acceptsInputFrom else { return }
+            endManualBlackout()
         }
+        warning.hide()
+        if blackout.isBlackedOut { endBlackout() }
     }
 
     /// Escape key or menu item — always works, independent of the
     /// CGEventTap/Input Monitoring permission.
     @objc private func dismissBlackoutManually() {
         idleClock.markInputNow()
+        endManualBlackout()
         warning.hide()
-        blackout.hide()
+        endBlackout()
     }
 
     private func presentPermissionAlert() {
@@ -337,7 +458,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self?.warning.hide()
             self?.refreshModel()
         }
-        model.togglePaused = { [weak self] in self?.togglePaused() }
+        model.pause = { [weak self] in self?.pause(for: $0) }
+        model.resume = { [weak self] in self?.resume() }
+        model.updatePreferences = { [weak self] in self?.setPreferences($0) }
+        model.requestScreenRecording = { [weak self] in self?.requestScreenRecording() }
+        model.blackOutNow = { [weak self] in self?.blackOutNow() }
         model.toggleLaunchAtLogin = { [weak self] in
             LaunchAtLogin.setEnabled(!LaunchAtLogin.isEnabled)
             self?.refreshModel()
@@ -365,6 +490,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         model.animation = blackoutAnimation
         model.isPaused = isPaused
         model.launchAtLogin = LaunchAtLogin.isEnabled
+        model.preferences = preferences
+        model.hasScreenRecording = ScreenCapture.isAllowed
+        refreshStats()
+    }
+
+    private func setPreferences(_ new: Preferences) {
+        preferences = new
+        new.save()
+        updateHotKey()
+        refreshModel()
+        updateStatus()
+    }
+
+    private func updateHotKey() {
+        guard preferences.blackoutShortcutEnabled else {
+            hotKey.unregister()
+            return
+        }
+        if !hotKey.register() {
+            NSLog("[OLEDGuard] could not register the blackout shortcut")
+        }
+    }
+
+    /// macOS shows its own prompt only the first time; after that the switch
+    /// has to be found in System Settings.
+    private func requestScreenRecording() {
+        ScreenCapture.request()
+        if !ScreenCapture.isAllowed,
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        {
+            NSWorkspace.shared.open(url)
+        }
+        refreshModel()
     }
 
     private func toggleDisplay(id: Int) {
@@ -406,18 +564,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         previewTimer = timer
     }
 
-    func togglePaused() {
-        isPaused.toggle()
-        if isPaused {
-            pauseExpiresAt = now().addingTimeInterval(Self.pauseDuration)
-            warning.hide()
-            blackout.hide()
-        } else {
-            pauseExpiresAt = nil
-            // Resuming shouldn't instantly re-blackout because idle time
-            // built up while paused — give it a fresh idle window.
-            idleClock.markInputNow()
+    func pause(for length: TimeInterval) {
+        if preferences.pauseLength != length {
+            preferences.pauseLength = length
+            preferences.save()
         }
+        isPaused = true
+        pauseExpiresAt = now().addingTimeInterval(length)
+        endManualBlackout()
+        warning.hide()
+        blackout.hide()
+        refreshModel()
+        updateStatus()
+    }
+
+    func resume() {
+        isPaused = false
+        pauseExpiresAt = nil
+        // Resuming shouldn't instantly re-blackout because idle time built
+        // up while paused — give it a fresh idle window.
+        idleClock.markInputNow()
         refreshModel()
         updateStatus()
     }
@@ -432,19 +598,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         refreshModel()
     }
 
-    private func extendPause() {
-        isPaused = true
-        pauseExpiresAt = now().addingTimeInterval(Self.pauseDuration)
-        warning.hide()
-        blackout.hide()
-        refreshModel()
-        updateStatus()
-    }
-
     private static func postPauseExpiredNotification() {
         let content = UNMutableNotificationContent()
         content.title = "OLED Guard"
-        content.body = "Pause expired after 30 minutes — blackout protection has resumed."
+        content.body = "Pause expired — blackout protection has resumed."
         content.categoryIdentifier = pauseExpiredCategoryIdentifier
         let request = UNNotificationRequest(
             identifier: UUID().uuidString, content: content, trigger: nil
@@ -473,7 +630,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     ) {
         if response.actionIdentifier == Self.extendPauseActionIdentifier {
             DispatchQueue.main.async { [weak self] in
-                self?.extendPause()
+                guard let self else { return }
+                self.pause(for: self.preferences.pauseLength)
             }
         }
         completionHandler()

@@ -4,13 +4,14 @@ import QuartzCore
 /// How the picture disappears at the very end of the Warning. Independent of
 /// `WarningStyle`, which is how the countdown before it looks.
 enum BlackoutAnimation: String, CaseIterable {
-    case crt, iris, dissolve, melt, blinds, warp, fade, none
+    case crt, crtSqueeze, iris, dissolve, melt, blinds, warp, fade, none
 
     static let defaultsKey = "com.oledguard.blackoutAnimation"
 
     var title: String {
         switch self {
         case .crt: return "CRT Power-Off"
+        case .crtSqueeze: return "CRT Squeeze"
         case .iris: return "Iris Close"
         case .dissolve: return "Pixel Dissolve"
         case .melt: return "Melt"
@@ -23,7 +24,7 @@ enum BlackoutAnimation: String, CaseIterable {
 
     var duration: TimeInterval {
         switch self {
-        case .crt: return 1.1
+        case .crt, .crtSqueeze: return 1.1
         case .iris: return 1.2
         case .dissolve: return 1.8
         case .melt: return 1.6
@@ -38,6 +39,7 @@ enum BlackoutAnimation: String, CaseIterable {
     var stillFraction: Double {
         switch self {
         case .crt: return 0.33
+        case .crtSqueeze: return 0.3
         case .iris: return 0.5
         case .dissolve: return 0.5
         case .melt: return 0.5
@@ -47,6 +49,10 @@ enum BlackoutAnimation: String, CaseIterable {
         case .none: return 0
         }
     }
+
+    /// Draws the picture itself, so it needs Screen Recording; without a
+    /// snapshot it looks like `crt`.
+    var needsScreenRecording: Bool { self == .crtSqueeze }
 
     /// Everything but the plain fade moves or flashes, so Reduce Motion
     /// swaps it for the fade.
@@ -70,12 +76,15 @@ enum BlackoutAnimation: String, CaseIterable {
 /// same contract: invisible until `lead - duration`, fully black at `lead`,
 /// and black from then on (the layers' model values are the end state), so
 /// a late poll tick never uncovers the screen before the real blackout.
-/// Drawn entirely with overlays; nothing reads the screen's contents, so no
-/// Screen Recording permission is needed.
+/// Drawn entirely with overlays; only `crtSqueeze` shows the screen's
+/// contents, from a snapshot its caller takes.
 enum BlackoutAnimator {
     static let zPosition: CGFloat = 1000
 
-    static func add(_ animation: BlackoutAnimation, to root: CALayer, lead: TimeInterval, scale: CGFloat) {
+    static func add(
+        _ animation: BlackoutAnimation, to root: CALayer, lead: TimeInterval, scale: CGFloat,
+        snapshot: CGImage? = nil
+    ) {
         guard animation != .none else { return }
         let duration = min(animation.duration, lead)
         let begin = CACurrentMediaTime() + lead - duration
@@ -89,6 +98,12 @@ enum BlackoutAnimator {
 
         switch animation {
         case .crt: addCRT(to: container, begin: begin, duration: duration)
+        case .crtSqueeze:
+            if let snapshot {
+                addCRTSqueeze(of: snapshot, to: container, begin: begin, duration: duration)
+            } else {
+                addCRT(to: container, begin: begin, duration: duration)
+            }
         case .iris: addIris(to: container, begin: begin, duration: duration, scale: scale)
         case .dissolve: addDissolve(to: container, begin: begin, duration: duration)
         case .melt: addMelt(to: container, begin: begin, duration: duration)
@@ -126,6 +141,50 @@ enum BlackoutAnimator {
                 begin: begin, duration: duration, timing: .easeIn
             )
         }
+
+        addCRTLineAndDot(to: container, begin: begin, duration: duration)
+    }
+
+    /// `crt`, except that the picture itself is squeezed into the line.
+    private static func addCRTSqueeze(
+        of snapshot: CGImage, to container: CALayer, begin: TimeInterval, duration: TimeInterval
+    ) {
+        let backdrop = CALayer()
+        backdrop.frame = container.bounds
+        backdrop.backgroundColor = NSColor.black.cgColor
+        container.addSublayer(backdrop)
+        animate(backdrop, "opacity", values: [0, 1], times: [0, 0.001], begin: begin, duration: duration)
+
+        let picture = CALayer()
+        picture.frame = container.bounds
+        picture.contents = snapshot
+        picture.opacity = 0
+        container.addSublayer(picture)
+        animate(
+            picture, "opacity", values: [0, 1, 1, 0], times: [0, 0.001, 0.4, 0.45],
+            begin: begin, duration: duration
+        )
+        animate(
+            picture, "transform.scale.y", values: [1, 0.004], times: [0, 0.4],
+            begin: begin, duration: duration, timing: .easeIn
+        )
+
+        let brightness = CALayer()
+        brightness.frame = picture.bounds
+        brightness.backgroundColor = NSColor.white.cgColor
+        brightness.opacity = 0
+        picture.addSublayer(brightness)
+        animate(
+            brightness, "opacity", values: [0, 0.85], times: [0, 0.4],
+            begin: begin, duration: duration, timing: .easeIn
+        )
+
+        addCRTLineAndDot(to: container, begin: begin, duration: duration)
+    }
+
+    private static func addCRTLineAndDot(to container: CALayer, begin: TimeInterval, duration: TimeInterval) {
+        let size = container.bounds.size
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
 
         // Wide and faint under thin and bright reads as phosphor glow.
         for (height, alpha) in [(CGFloat(26), CGFloat(0.22)), (CGFloat(10), CGFloat(0.4)), (CGFloat(3), CGFloat(1))] {

@@ -35,7 +35,13 @@ struct GalleryPage: View {
                         index: index,
                         reduceMotion: reduceMotion,
                         isSelected: model.animation == animation,
-                        select: { model.setAnimation(animation) },
+                        locked: animation.needsScreenRecording && !model.hasScreenRecording,
+                        select: {
+                            model.setAnimation(animation)
+                            if animation.needsScreenRecording && !model.hasScreenRecording {
+                                model.requestScreenRecording()
+                            }
+                        },
                         play: { model.preview(model.warningStyle, animation) }
                     )
                 }
@@ -66,6 +72,7 @@ private struct GalleryTile: View {
     let index: Int
     let reduceMotion: Bool
     let isSelected: Bool
+    var locked = false
     let select: () -> Void
     let play: () -> Void
 
@@ -94,12 +101,17 @@ private struct GalleryTile: View {
                             .foregroundColor(Theme.accent)
                     }
                 }
+                if locked {
+                    Label("Needs Screen Recording", systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundColor(Theme.textTertiary)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+        .accessibilityLabel(locked ? "\(title), needs Screen Recording" : title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select() }
         .accessibilityAction(named: "Play full screen") { play() }

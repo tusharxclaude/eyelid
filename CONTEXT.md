@@ -5,7 +5,7 @@ Menu bar app that protects an OLED display from burn-in by blacking it out when 
 ## Language
 
 **Blackout**:
-The true-black, full-screen overlay shown on a user-selected OLED display once it's been idle past the idle threshold. Dismissed instantly by real input or a meeting starting.
+The true-black, full-screen overlay shown on a user-selected OLED display once it's been idle past the idle threshold. Dismissed instantly by real input or an Exemption starting. A Manual Blackout ignores the Blackout Policy, but still ends on real input.
 _Avoid_: screensaver, dim, overlay (when the overlay itself, not the act of showing it, is meant — see BlackoutController's role)
 
 **Idle threshold**:
@@ -16,9 +16,29 @@ _Avoid_: timeout, idle timer (the system's built-in idle timer is explicitly not
 Mouse or keyboard input verified as hardware-sourced (not synthetic, e.g. Amphetamine's cursor-jiggle) via CGEventTap source-PID/source-state checks. Resets the idle clock and dismisses an active blackout.
 _Avoid_: user input, activity (too broad — includes synthetic input, which real input explicitly excludes)
 
+**Exemption**:
+A condition that suppresses the Blackout Policy while it holds: the Meeting exemption or the Video exemption. Once one ends, the idle clock starts fresh.
+_Avoid_: exception, whitelist
+
 **Meeting exemption**:
-The condition that suppresses blackout because a meeting is presumed in progress, approximated by any input-capable audio device being actively captured. Not "media is playing" — a narrower condition, chosen deliberately (see SPEC.md Feature 1).
+An Exemption for a meeting presumed in progress, approximated by any input-capable audio device being actively captured. Not "media is playing" — a narrower condition, chosen deliberately (see SPEC.md Feature 1).
 _Avoid_: media exemption, mic check (the exemption is the domain condition; mic-active is just its current signal)
+
+**Video exemption**:
+An Exemption for an app keeping the display awake for video or slides, read from public power assertions. Keep-awake utilities such as Amphetamine are ignored by default.
+_Avoid_: media exemption, playback exemption (it is not media playback)
+
+**Menu Bar Cover**:
+Black or dimmed panels over the menu bar strip of protected displays, lifted while the pointer is in the strip. Off by default.
+_Avoid_: menu bar hider, overlay (see Blackout)
+
+**Static Area Dimming**:
+Optional darkening of bright areas that stay unchanged for a set time, returning when they change or the pointer comes near. Needs Screen Recording.
+_Avoid_: dim (on its own, ambiguous with Blackout), screensaver
+
+**Manual Blackout**:
+A Blackout the user starts at once, from the panel or ⌃⌥⌘B. Ignores the idle clock and Exemptions; ends on real input after a 1 s grace, or Escape.
+_Avoid_: forced blackout, instant blackout
 
 **Blackout Policy**:
 The decision of whether blackout should currently be showing, given idle interval, idle threshold, pause state, and meeting exemption. A pure decision, independent of which displays exist or how the overlay is drawn.
@@ -37,5 +57,5 @@ How the picture disappears in the last moments of the Warning (e.g. CRT Power-Of
 _Avoid_: transition, fade (the fade is one of the animations)
 
 **Dismiss**:
-Ending an already-showing blackout for that one instance — via real input, the meeting exemption, or the Escape key — without affecting whether blackout can trigger again afterward. Dismiss is always instant: the Blackout Animation belongs only to the Warning on the way into blackout, never to dismissal.
+Ending an already-showing blackout for that one instance — via real input, an Exemption starting, or the Escape key — without affecting whether blackout can trigger again afterward. Dismiss is always instant: the Blackout Animation belongs only to the Warning on the way into blackout, never to dismissal.
 _Avoid_: exit, close, hide (hide is the overlay window's mechanic, not the domain action)
