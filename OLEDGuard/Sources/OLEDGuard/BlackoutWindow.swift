@@ -27,6 +27,7 @@ final class BlackoutWindow: NSPanel {
             backing: backingStoreType,
             defer: flag
         )
+        hidesOnDeactivate = false
     }
 
     override var canBecomeKey: Bool { true }

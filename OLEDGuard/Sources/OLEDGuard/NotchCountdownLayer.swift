@@ -5,8 +5,8 @@ import QuartzCore
 /// draining ring, the seconds left, and how to cancel. On a display with a
 /// camera housing it grows out of the real notch and keeps its content below
 /// it; on any other display it draws its own.
-final class NotchCountdownView: NSView {
-    let secondsLabel = NSTextField(labelWithString: "")
+final class NotchCountdownLayer: CALayer {
+    let secondsLayer = CATextLayer()
 
     static let contentHeight: CGFloat = 60
     private static let minimumWidth: CGFloat = 270
@@ -26,21 +26,16 @@ final class NotchCountdownView: NSView {
         CGSize(width: max(minimumWidth, housing.width + 60), height: housing.height + contentHeight)
     }
 
-    init(screen: NSScreen, lead: TimeInterval, reduceMotion: Bool) {
-        let housing = Self.housingSize(
-            topInset: screen.safeAreaInsets.top, screenWidth: screen.frame.width,
-            leftWidth: screen.auxiliaryTopLeftArea?.width, rightWidth: screen.auxiliaryTopRightArea?.width
-        )
+    init(geometry: OverlayGeometry, lead: TimeInterval, reduceMotion: Bool) {
+        super.init()
+        let housing = geometry.housing
         let size = Self.expandedSize(housing: housing)
-        super.init(
-            frame: NSRect(
-                x: (screen.frame.width - size.width) / 2 - Self.overshoot,
-                y: screen.frame.height - size.height - Self.overshoot,
-                width: size.width + Self.overshoot * 2,
-                height: size.height + Self.overshoot
-            )
+        frame = CGRect(
+            x: (geometry.size.width - size.width) / 2 - Self.overshoot,
+            y: geometry.size.height - size.height - Self.overshoot,
+            width: size.width + Self.overshoot * 2,
+            height: size.height + Self.overshoot
         )
-        wantsLayer = true
 
         let expanded = CGRect(x: Self.overshoot, y: Self.overshoot, width: size.width, height: size.height)
         // At least as tall as the corners need, so the path stays valid.
@@ -52,22 +47,20 @@ final class NotchCountdownView: NSView {
 
         let shape = CAShapeLayer()
         shape.frame = bounds
-        shape.contentsScale = screen.backingScaleFactor
+        shape.contentsScale = geometry.scale
         shape.fillColor = NSColor.black.cgColor
         shape.path = Self.notchPath(in: expanded, topRadius: Self.topRadius, bottomRadius: Self.bottomRadius)
         shape.zPosition = -1
-        layer?.addSublayer(shape)
+        addSublayer(shape)
 
-        let content = NSView(
-            frame: NSRect(x: expanded.minX, y: expanded.minY, width: expanded.width, height: Self.contentHeight)
-        )
-        content.wantsLayer = true
-        addSubview(content)
-        addRing(to: content, lead: lead, scale: screen.backingScaleFactor)
-        addText(to: content)
+        let content = CALayer()
+        content.frame = CGRect(x: expanded.minX, y: expanded.minY, width: expanded.width, height: Self.contentHeight)
+        addSublayer(content)
+        addRing(to: content, lead: lead, scale: geometry.scale)
+        addText(to: content, scale: geometry.scale)
 
         if reduceMotion {
-            fadeIn(layer, delay: 0)
+            fadeIn(self, delay: 0)
         } else {
             let grow = CASpringAnimation(keyPath: "path")
             grow.fromValue = Self.notchPath(in: collapsed, topRadius: 0, bottomRadius: collapsedHeight / 4)
@@ -77,8 +70,13 @@ final class NotchCountdownView: NSView {
             grow.damping = 17
             grow.duration = grow.settlingDuration
             shape.add(grow, forKey: "grow")
-            fadeIn(content.layer, delay: 0.2)
+            fadeIn(content, delay: 0.2)
         }
+    }
+
+    /// Core Animation makes presentation copies through this.
+    override init(layer: Any) {
+        super.init(layer: layer)
     }
 
     @available(*, unavailable)
@@ -110,14 +108,14 @@ final class NotchCountdownView: NSView {
     /// Drains clockwise from the top over the lead and turns red for the
     /// last three seconds. It is the countdown itself, so it runs under
     /// Reduce Motion too.
-    private func addRing(to content: NSView, lead: TimeInterval, scale: CGFloat) {
+    private func addRing(to content: CALayer, lead: TimeInterval, scale: CGFloat) {
         let frame = Self.ringFrame()
         let path = CGMutablePath()
         path.addArc(
             center: CGPoint(x: frame.midX, y: frame.midY), radius: frame.width / 2 - 2,
             startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true
         )
-        let amber = NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.15, alpha: 1).cgColor
+        let amber = OverlayRenderer.amber.cgColor
         let red = NSColor(calibratedRed: 1.0, green: 0.27, blue: 0.23, alpha: 1).cgColor
 
         func ring(color: CGColor) -> CAShapeLayer {
@@ -129,7 +127,7 @@ final class NotchCountdownView: NSView {
             ring.strokeColor = color
             ring.lineWidth = 3
             ring.lineCap = .round
-            content.layer?.addSublayer(ring)
+            content.addSublayer(ring)
             return ring
         }
         _ = ring(color: NSColor.white.withAlphaComponent(0.15).cgColor)
@@ -152,36 +150,43 @@ final class NotchCountdownView: NSView {
         }
     }
 
-    private func addText(to content: NSView) {
+    private func addText(to content: CALayer, scale: CGFloat) {
         let ring = Self.ringFrame()
-        secondsLabel.font = .monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
-        secondsLabel.textColor = .white
-        secondsLabel.alignment = .center
-        secondsLabel.frame = NSRect(x: ring.minX, y: ring.midY - 10, width: ring.width, height: 20)
-        content.addSubview(secondsLabel)
+        let secondsFont = NSFont.monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
+        let secondsHeight = OverlayRenderer.lineHeight(secondsFont)
+        OverlayRenderer.configure(secondsLayer, font: secondsFont, color: .white, alignment: .center, scale: scale)
+        secondsLayer.frame = CGRect(
+            x: ring.minX, y: ring.midY - secondsHeight / 2, width: ring.width, height: secondsHeight
+        )
+        content.addSublayer(secondsLayer)
 
         let textX = ring.maxX + 14
         let width = content.bounds.width - textX - 20
-        let title = NSTextField(labelWithString: "Screen turning off")
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
-        title.textColor = .white
-        title.frame = NSRect(x: textX, y: ring.midY, width: width, height: 18)
-        content.addSubview(title)
+        let title = CATextLayer()
+        title.string = "Screen turning off"
+        OverlayRenderer.configure(
+            title, font: .systemFont(ofSize: 13, weight: .semibold), color: .white, alignment: .left, scale: scale
+        )
+        title.frame = CGRect(x: textX, y: ring.midY, width: width, height: 18)
+        content.addSublayer(title)
 
-        let hint = NSTextField(labelWithString: "Move the mouse to cancel")
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = NSColor.white.withAlphaComponent(0.6)
-        hint.frame = NSRect(x: textX, y: ring.midY - 17, width: width, height: 16)
-        content.addSubview(hint)
+        let hint = CATextLayer()
+        hint.string = "Move the mouse to cancel"
+        OverlayRenderer.configure(
+            hint, font: .systemFont(ofSize: 11), color: NSColor.white.withAlphaComponent(0.6),
+            alignment: .left, scale: scale
+        )
+        hint.frame = CGRect(x: textX, y: ring.midY - 17, width: width, height: 16)
+        content.addSublayer(hint)
     }
 
-    private func fadeIn(_ layer: CALayer?, delay: TimeInterval) {
+    private func fadeIn(_ layer: CALayer, delay: TimeInterval) {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.toValue = 1
         fade.beginTime = CACurrentMediaTime() + delay
         fade.duration = 0.25
         fade.fillMode = .backwards
-        layer?.add(fade, forKey: "fadeIn")
+        layer.add(fade, forKey: "fadeIn")
     }
 }

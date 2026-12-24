@@ -319,7 +319,7 @@ final class AppDelegateTests: XCTestCase {
         delegate.togglePaused()
         XCTAssertTrue(delegate.isStatusDimmed)
         XCTAssertEqual(delegate.statusTitle, "30:00")
-        XCTAssertEqual(delegate.statusLineText(), "Paused — resumes in 30:00")
+        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Paused — resumes in 30:00")
 
         clock.advance(by: 48)
         delegate.tick()
@@ -345,30 +345,31 @@ final class AppDelegateTests: XCTestCase {
         XCTAssertEqual(delegate.statusTitle, "")
     }
 
-    // MARK: - Menu status line
+    // MARK: - Status headline
 
-    func testStatusLineTextWhenPaused() throws {
+    func testStatusHeadlineWhenPaused() throws {
         let screens = try requireScreens()
         UserDefaults.standard.set(true, forKey: pausedKey)
         let delegate = makeDelegate(clock: TestClock(), micActive: { false }, screens: screens)
 
-        XCTAssertEqual(delegate.statusLineText(), "Paused")
+        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Paused")
     }
 
-    func testStatusLineTextWhenMicActive() throws {
+    func testStatusHeadlineWhenMicActive() throws {
         let screens = try requireScreens()
         let delegate = makeDelegate(clock: TestClock(), micActive: { true }, screens: screens)
 
-        XCTAssertEqual(delegate.statusLineText(), "Exempt — mic active")
+        XCTAssertEqual(delegate.protectionStatus(isMicActive: true).headline, "Exempt — mic active")
     }
 
-    func testStatusLineTextShowsBlackoutCountdown() throws {
+    func testStatusHeadlineShowsBlackoutCountdown() throws {
         let screens = try requireScreens()
         let clock = TestClock()
         let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens)  // 5 min default
 
-        XCTAssertEqual(delegate.statusLineText(), "Blackout in 5:00")
+        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Blackout in 5:00")
         clock.advance(by: 108)
-        XCTAssertEqual(delegate.statusLineText(), "Blackout in 3:12")
+        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).headline, "Blackout in 3:12")
+        XCTAssertEqual(delegate.protectionStatus(isMicActive: false).fractionLeft ?? 0, 0.64, accuracy: 0.001)
     }
 }

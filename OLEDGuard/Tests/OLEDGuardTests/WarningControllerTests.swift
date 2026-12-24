@@ -119,6 +119,45 @@ final class WarningControllerTests: XCTestCase {
         }
     }
 
+    // MARK: - Renderer
+
+    func testAnimationTitlesAreDistinct() {
+        let titles = BlackoutAnimation.allCases.map(\.title)
+        XCTAssertEqual(Set(titles).count, titles.count)
+    }
+
+    func testStillFractionsAreWithinTheAnimation() {
+        for animation in BlackoutAnimation.allCases {
+            XCTAssertTrue((0...1).contains(animation.stillFraction), "\(animation)")
+        }
+    }
+
+    func testGeometryDefaultsToNoCameraHousing() {
+        let geometry = OverlayGeometry(size: CGSize(width: 960, height: 600), scale: 2)
+        XCTAssertEqual(geometry.housing, CGSize(width: 180, height: 0))
+    }
+
+    func testEveryCombinationInstallsIntoABareLayer() {
+        let geometry = OverlayGeometry(size: CGSize(width: 960, height: 600), scale: 2)
+        for style in WarningStyle.allCases {
+            for animation in BlackoutAnimation.allCases {
+                let root = CALayer()
+                root.bounds = CGRect(origin: .zero, size: geometry.size)
+                let content = OverlayRenderer.install(
+                    style: style, animation: animation, in: root,
+                    geometry: geometry, lead: 10, reduceMotion: false
+                )
+                content.update(remaining: 3)
+
+                let isEmpty = style == .off && animation == .none
+                XCTAssertEqual(root.sublayers?.isEmpty ?? true, isEmpty, "\(style) + \(animation)")
+
+                let black = root.sublayers?.first { $0.zPosition == BlackoutAnimator.zPosition && $0.frame == root.bounds }
+                XCTAssertEqual(black != nil, animation != .none, "\(style) + \(animation)")
+            }
+        }
+    }
+
     // MARK: - Settings saved by versions where the fade was part of the style
 
     func testDefaultsAreNotchAndCRT() {
@@ -144,16 +183,16 @@ final class WarningControllerTests: XCTestCase {
     // MARK: - Notch geometry
 
     func testNotchGrowsOutOfCameraHousing() {
-        let housing = NotchCountdownView.housingSize(topInset: 32, screenWidth: 1512, leftWidth: 656, rightWidth: 656)
+        let housing = NotchCountdownLayer.housingSize(topInset: 32, screenWidth: 1512, leftWidth: 656, rightWidth: 656)
         XCTAssertEqual(housing, CGSize(width: 200, height: 32))
         XCTAssertEqual(
-            NotchCountdownView.expandedSize(housing: housing).height, 32 + NotchCountdownView.contentHeight
+            NotchCountdownLayer.expandedSize(housing: housing).height, 32 + NotchCountdownLayer.contentHeight
         )
     }
 
     func testNotchOnDisplayWithoutHousingHasNoInset() {
-        let housing = NotchCountdownView.housingSize(topInset: 0, screenWidth: 3440, leftWidth: nil, rightWidth: nil)
+        let housing = NotchCountdownLayer.housingSize(topInset: 0, screenWidth: 3440, leftWidth: nil, rightWidth: nil)
         XCTAssertEqual(housing.height, 0)
-        XCTAssertEqual(NotchCountdownView.expandedSize(housing: housing).height, NotchCountdownView.contentHeight)
+        XCTAssertEqual(NotchCountdownLayer.expandedSize(housing: housing).height, NotchCountdownLayer.contentHeight)
     }
 }

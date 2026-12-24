@@ -1,0 +1,100 @@
+import SwiftUI
+
+/// The menu bar panel.
+struct PanelView: View {
+    @ObservedObject var model: AppModel
+    /// Closes the popover before something else takes over the screen.
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelStatus(status: model.statusModel)
+
+            Button {
+                model.togglePaused()
+            } label: {
+                Text(model.isPaused ? "Resume Now" : "Pause for 30 min")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ThemeButtonStyle(prominent: model.isPaused))
+
+            divider
+
+            if !model.displays.isEmpty {
+                SectionLabel("OLED Displays")
+                ForEach(model.displays) { display in
+                    SwitchRow(title: display.name, isOn: display.isSelected) {
+                        model.toggleDisplay(display.id)
+                    }
+                }
+                divider
+            }
+
+            Button {
+                close()
+                model.openSettings(.animations)
+            } label: {
+                HStack {
+                    Text("Animation")
+                        .foregroundColor(Theme.textSecondary)
+                    Spacer()
+                    Text(model.animation.title)
+                        .foregroundColor(Theme.textPrimary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundColor(Theme.textTertiary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                close()
+                model.preview(model.warningStyle, model.animation)
+            } label: {
+                Text("Preview blackout")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ThemeButtonStyle())
+
+            divider
+
+            HStack {
+                Button("Settings…") {
+                    close()
+                    model.openSettings(.general)
+                }
+                Spacer()
+                Button("Quit") {
+                    model.quit()
+                }
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(Theme.textSecondary)
+        }
+        .padding(14)
+        .frame(width: 280)
+        .background(Theme.background)
+        .preferredColorScheme(.dark)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.divider).frame(height: 1)
+    }
+}
+
+private struct PanelStatus: View {
+    @ObservedObject var status: StatusModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            StatusRing(status: status.status, size: 34)
+            Text(status.status.headline)
+                .font(.headline.monospacedDigit())
+                .foregroundColor(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+}

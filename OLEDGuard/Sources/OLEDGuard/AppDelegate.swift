@@ -1,14 +1,13 @@
 import AppKit
 import UserNotifications
 
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let idleClock: IdleClock
     private let blackout: BlackoutController
     private let warning: WarningController
-    /// Top line of the menu ("Blackout in 3:12", "Exempt — mic active"),
-    /// refreshed when the menu opens and on every tick while it is open.
-    private var statusLineItem: NSMenuItem?
-    private var isMenuOpen = false
+    let model = AppModel()
+    private lazy var panel = PanelController(model: model)
+    private lazy var settingsWindow = SettingsWindowController(model: model)
     /// Separate from `warning`, which `tick()` hides whenever the idle clock
     /// isn't in its warning phase.
     private let preview = WarningController()
@@ -40,7 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// The menu bar shows a countdown only for the last minute — it isn't on
     /// the OLED, so it can be on screen longer than the on-display warning.
     private static let menuBarCountdownWindow: TimeInterval = 60
-    private static let availableThresholds: [TimeInterval] = [60, 300, 600, 1800]
 
     /// Pause auto-expires rather than running indefinitely, so a forgotten
     /// pause can't silently leave OLED protection off forever.
@@ -110,10 +108,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         item.button?.image = icon
         item.button?.imagePosition = .imageLeading
         item.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
         statusItem = item
 
-        rebuildMenu()
-        updateStatusItem()
+        connectModel()
+        refreshModel()
+        updateStatus()
         setUpNotifications()
 
         idleClock.onRealInput = { [weak self] in
@@ -129,11 +130,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
 
         NotificationCenter.default.addObserver(
-            self, selector: #selector(rebuildMenu),
+            self, selector: #selector(refreshModel),
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
 
-        // Common modes, so the countdowns keep running while the menu is open.
+        // Common modes, so the countdowns keep running during event tracking,
+        // such as dragging the settings window or its scroller.
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
@@ -171,13 +173,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if isPaused, BlackoutPolicy.isPauseExpired(pauseExpiresAt: pauseExpiresAt, now: now()) {
             expirePause()
         }
-        defer {
-            if isMenuOpen { statusLineItem?.title = statusLineText() }
-        }
-
         let selectedScreens = selectedScreensProvider()
         guard !selectedScreens.isEmpty else {
-            updateStatusItem()
+            updateStatus()
             return
         }
 
@@ -220,13 +218,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             warning.hide()
         }
 
-        updateStatusItem(untilBlackout: micActive ? nil : threshold - idle)
+        updateStatus(isMicActive: micActive)
+    }
+
+    /// Everything that shows the current state: menu bar, panel, settings.
+    private func updateStatus(isMicActive: Bool? = nil) {
+        let status = protectionStatus(isMicActive: isMicActive ?? micActiveProvider())
+        if model.statusModel.status != status { model.statusModel.status = status }
+        let isCountingDown = status.kind == .watching || status.kind == .warning
+        updateStatusItem(untilBlackout: isCountingDown ? idleThreshold - idleClock.idleInterval : nil)
     }
 
     /// Paused: greyed-out icon with the time until protection resumes.
     /// Otherwise the plain icon, plus "0:42" in the last minute before
     /// blackout.
-    private func updateStatusItem(untilBlackout: TimeInterval? = nil) {
+    private func updateStatusItem(untilBlackout: TimeInterval?) {
         var title = ""
         if isPaused {
             if let pauseExpiresAt {
@@ -250,26 +256,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    /// What the top line of the menu says right now.
-    func statusLineText() -> String {
+    func protectionStatus(isMicActive: Bool) -> ProtectionStatus {
         if isPaused {
-            guard let pauseExpiresAt else { return "Paused" }
-            return "Paused — resumes in " + Self.formatCountdown(pauseExpiresAt.timeIntervalSince(now()))
+            guard let pauseExpiresAt else {
+                return ProtectionStatus(kind: .paused, headline: "Paused", fractionLeft: nil)
+            }
+            let left = pauseExpiresAt.timeIntervalSince(now())
+            return ProtectionStatus(
+                kind: .paused, headline: "Paused — resumes in " + Self.formatCountdown(left),
+                fractionLeft: min(1, max(0, left / Self.pauseDuration))
+            )
         }
-        if selectedScreensProvider().isEmpty { return "No OLED display selected" }
-        if micActiveProvider() { return "Exempt — mic active" }
-        if blackout.isBlackedOut { return "Blacked out" }
-        let remaining = idleThreshold - idleClock.idleInterval
-        return "Blackout in " + Self.formatCountdown(remaining)
+        if selectedScreensProvider().isEmpty {
+            return ProtectionStatus(kind: .noDisplay, headline: "No OLED display selected", fractionLeft: nil)
+        }
+        if isMicActive {
+            return ProtectionStatus(kind: .exempt, headline: "Exempt — mic active", fractionLeft: nil)
+        }
+        if blackout.isBlackedOut {
+            return ProtectionStatus(kind: .blackedOut, headline: "Blacked out", fractionLeft: nil)
+        }
+        let left = idleThreshold - idleClock.idleInterval
+        return ProtectionStatus(
+            kind: warning.isShowing ? .warning : .watching, headline: "Blackout in " + Self.formatCountdown(left),
+            fractionLeft: min(1, max(0, left / idleThreshold))
+        )
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
-        isMenuOpen = true
-        statusLineItem?.title = statusLineText()
-    }
-
-    func menuDidClose(_ menu: NSMenu) {
-        isMenuOpen = false
+    @objc private func togglePanel() {
+        guard let button = statusItem?.button else { return }
+        refreshModel()
+        updateStatus()
+        panel.toggle(relativeTo: button)
     }
 
     private func handleRealInput() {
@@ -306,126 +324,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.terminate(nil)
     }
 
-    /// Also re-run on `NSApplication.didChangeScreenParametersNotification`
+    private func connectModel() {
+        model.toggleDisplay = { [weak self] in self?.toggleDisplay(id: $0) }
+        model.setThreshold = { [weak self] in
+            self?.idleThreshold = $0
+            self?.refreshModel()
+            self?.updateStatus()
+        }
+        model.setWarningStyle = { [weak self] in self?.setWarningStyle($0) }
+        model.setAnimation = { [weak self] in
+            self?.blackoutAnimation = $0
+            self?.warning.hide()
+            self?.refreshModel()
+        }
+        model.togglePaused = { [weak self] in self?.togglePaused() }
+        model.toggleLaunchAtLogin = { [weak self] in
+            LaunchAtLogin.setEnabled(!LaunchAtLogin.isEnabled)
+            self?.refreshModel()
+        }
+        model.preview = { [weak self] in self?.showPreview(style: $0, animation: $1) }
+        model.openSettings = { [weak self] in self?.settingsWindow.show($0) }
+        model.quit = { NSApp.terminate(nil) }
+    }
+
+    /// Also run on `NSApplication.didChangeScreenParametersNotification`
     /// (see `applicationDidFinishLaunching`) so a display attached/detached
-    /// after launch shows up in "OLED Displays" without a relaunch.
-    @objc private func rebuildMenu() {
-        let menu = NSMenu()
-        menu.delegate = self
-
-        let statusLine = NSMenuItem(title: statusLineText(), action: nil, keyEquivalent: "")
-        statusLine.isEnabled = false
-        menu.addItem(statusLine)
-        statusLineItem = statusLine
-        menu.addItem(.separator())
-
-        menu.addItem(withTitle: "OLED Displays", action: nil, keyEquivalent: "").isEnabled = false
-        for screen in NSScreen.screens {
-            let name = screen.localizedName
-            let menuItem = NSMenuItem(
-                title: name, action: #selector(toggleDisplay(_:)), keyEquivalent: ""
+    /// after launch shows up without a relaunch.
+    @objc private func refreshModel() {
+        model.displays = NSScreen.screens.compactMap { screen in
+            guard let id = screen.displayID else { return nil }
+            let size = screen.frame.size
+            return DisplayItem(
+                id: Int(id), name: screen.localizedName,
+                resolution: "\(Int(size.width)) × \(Int(size.height))",
+                aspectRatio: size.width / max(size.height, 1), isSelected: DisplayPrefs.isSelected(screen)
             )
-            menuItem.target = self
-            menuItem.state = DisplayPrefs.isSelected(screen) ? .on : .off
-            menuItem.representedObject = screen
-            menu.addItem(menuItem)
         }
-
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Blackout After", action: nil, keyEquivalent: "").isEnabled = false
-        for threshold in Self.availableThresholds {
-            let minutes = Int(threshold / 60)
-            let menuItem = NSMenuItem(
-                title: "\(minutes) min", action: #selector(setThreshold(_:)), keyEquivalent: ""
-            )
-            menuItem.target = self
-            menuItem.state = idleThreshold == threshold ? .on : .off
-            menuItem.representedObject = threshold
-            menu.addItem(menuItem)
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(
-            submenuItem(
-                title: "Warning Before Blackout", action: #selector(setWarningStyle(_:)),
-                choices: WarningStyle.allCases.map { ($0.title, $0.rawValue) }, selected: warningStyle.rawValue
-            )
-        )
-        menu.addItem(
-            submenuItem(
-                title: "Blackout Animation", action: #selector(setBlackoutAnimation(_:)),
-                choices: BlackoutAnimation.allCases.map { ($0.title, $0.rawValue) },
-                selected: blackoutAnimation.rawValue
-            )
-        )
-        // With both off there is nothing to preview; no action greys it out.
-        let hasPreview = warningStyle != .off || blackoutAnimation != .none
-        let previewItem = NSMenuItem(
-            title: "Preview Blackout", action: hasPreview ? #selector(showPreview) : nil, keyEquivalent: ""
-        )
-        previewItem.target = self
-        menu.addItem(previewItem)
-
-        menu.addItem(.separator())
-        let launchItem = NSMenuItem(
-            title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: ""
-        )
-        launchItem.target = self
-        launchItem.state = LaunchAtLogin.isEnabled ? .on : .off
-        menu.addItem(launchItem)
-
-        menu.addItem(.separator())
-        let pauseItem = NSMenuItem(
-            title: isPaused ? "Resume Blackout Now" : "Pause Blackout for 30 min",
-            action: #selector(togglePaused), keyEquivalent: ""
-        )
-        pauseItem.target = self
-        menu.addItem(pauseItem)
-
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit OLED Guard", action: #selector(quit), keyEquivalent: "q")
-            .target = self
-
-        statusItem?.menu = menu
+        model.threshold = idleThreshold
+        model.warningStyle = warningStyle
+        model.animation = blackoutAnimation
+        model.isPaused = isPaused
+        model.launchAtLogin = LaunchAtLogin.isEnabled
     }
 
-    private func submenuItem(
-        title: String, action: Selector, choices: [(title: String, rawValue: String)], selected: String
-    ) -> NSMenuItem {
-        let submenu = NSMenu()
-        for choice in choices {
-            let item = NSMenuItem(title: choice.title, action: action, keyEquivalent: "")
-            item.target = self
-            item.state = choice.rawValue == selected ? .on : .off
-            item.representedObject = choice.rawValue
-            submenu.addItem(item)
-        }
-        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        parent.submenu = submenu
-        return parent
-    }
-
-    @objc private func toggleDisplay(_ sender: NSMenuItem) {
-        guard let screen = sender.representedObject as? NSScreen else { return }
+    private func toggleDisplay(id: Int) {
+        guard let screen = NSScreen.screens.first(where: { $0.displayID.map { Int($0) } == id }) else { return }
         DisplayPrefs.toggle(screen)
-        // Defensive: this menu click is itself real HID input the event
-        // tap already saw, but an AX-driven click (e.g. scripted via
-        // System Events) wouldn't register with the tap's hardware-source
-        // filter, so a display newly opted in wouldn't get a fresh window.
+        // Defensive: this click is itself real HID input the event tap
+        // already saw, but an AX-driven click (e.g. scripted via System
+        // Events) wouldn't register with the tap's hardware-source filter,
+        // so a display newly opted in wouldn't get a fresh window.
         idleClock.markInputNow()
-        rebuildMenu()
+        refreshModel()
+        updateStatus()
     }
 
-    @objc private func setThreshold(_ sender: NSMenuItem) {
-        guard let threshold = sender.representedObject as? TimeInterval else { return }
-        idleThreshold = threshold
-        rebuildMenu()
-    }
-
-    @objc private func setWarningStyle(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-            let style = WarningStyle(rawValue: raw)
-        else { return }
+    private func setWarningStyle(_ style: WarningStyle) {
         // Pin the animation first: while none is stored, it is derived from
         // the stored style (see `BlackoutAnimation.resolve`) and would change.
         let animation = blackoutAnimation
@@ -433,27 +387,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         warningStyle = style
         // A warning already on screen keeps its old look otherwise.
         warning.hide()
-        rebuildMenu()
+        refreshModel()
     }
 
-    @objc private func setBlackoutAnimation(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-            let animation = BlackoutAnimation(rawValue: raw)
-        else { return }
-        blackoutAnimation = animation
-        warning.hide()
-        rebuildMenu()
-    }
-
-    /// Plays the current warning and animation on the selected displays (or
+    /// Plays a warning and animation on the selected displays (or
     /// the main one), shortened. Real input doesn't cancel it: the mouse is
     /// still moving from the click that started it.
-    @objc private func showPreview() {
+    private func showPreview(style: WarningStyle, animation: BlackoutAnimation) {
         previewTimer?.invalidate()
         preview.hide()
         let selected = selectedScreensProvider()
         let screens = selected.isEmpty ? [NSScreen.main].compactMap { $0 } : selected
-        preview.show(on: screens, lead: Self.previewLead, style: warningStyle, animation: blackoutAnimation)
+        preview.show(on: screens, lead: Self.previewLead, style: style, animation: animation)
         let timer = Timer(timeInterval: Self.previewLead + 0.6, repeats: false) { [weak self] _ in
             self?.preview.hide()
         }
@@ -461,12 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         previewTimer = timer
     }
 
-    @objc private func toggleLaunchAtLogin() {
-        LaunchAtLogin.setEnabled(!LaunchAtLogin.isEnabled)
-        rebuildMenu()
-    }
-
-    @objc func togglePaused() {
+    func togglePaused() {
         isPaused.toggle()
         if isPaused {
             pauseExpiresAt = now().addingTimeInterval(Self.pauseDuration)
@@ -478,19 +418,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // built up while paused — give it a fresh idle window.
             idleClock.markInputNow()
         }
-        updateStatusItem()
-        rebuildMenu()
+        refreshModel()
+        updateStatus()
     }
 
     /// Fires from `tick()` once `pauseExpiresAt` has passed — not a user
-    /// action, so unlike the other toggles it has to rebuild the menu
-    /// itself to keep the pause item from going stale.
+    /// action, so it has to refresh the model itself.
     private func expirePause() {
         isPaused = false
         pauseExpiresAt = nil
         idleClock.markInputNow()
         pauseExpiredNotifier()
-        rebuildMenu()
+        refreshModel()
     }
 
     private func extendPause() {
@@ -498,8 +437,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         pauseExpiresAt = now().addingTimeInterval(Self.pauseDuration)
         warning.hide()
         blackout.hide()
-        updateStatusItem()
-        rebuildMenu()
+        refreshModel()
+        updateStatus()
     }
 
     private static func postPauseExpiredNotification() {
@@ -515,10 +454,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 NSLog("[OLEDGuard] failed to deliver pause-expired notification: \(error)")
             }
         }
-    }
-
-    @objc private func quit() {
-        NSApp.terminate(nil)
     }
 
     // MARK: - UNUserNotificationCenterDelegate
