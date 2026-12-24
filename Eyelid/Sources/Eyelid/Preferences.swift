@@ -1,6 +1,6 @@
 import Foundation
 
-enum MenuBarCover: String, CaseIterable {
+enum MenuBarCover: String, CaseIterable, Codable {
     case off, dimmed, black
 
     var title: String {
