@@ -24,20 +24,21 @@ final class AppDelegateTests: XCTestCase {
     private let thresholdKey = "com.oledguard.idleThresholdSeconds"
     private let pausedKey = "com.oledguard.isPaused"
     private let pauseExpiresAtKey = "com.oledguard.pauseExpiresAt"
-    private let warningStyleKey = "com.oledguard.warningStyle"
+    private let warningStyleKey = WarningStyle.defaultsKey
+    private let animationKey = BlackoutAnimation.defaultsKey
 
     private var savedValues: [String: Any?] = [:]
 
     override func setUp() {
         super.setUp()
-        for key in [thresholdKey, pausedKey, pauseExpiresAtKey, warningStyleKey] {
+        for key in [thresholdKey, pausedKey, pauseExpiresAtKey, warningStyleKey, animationKey] {
             savedValues[key] = UserDefaults.standard.object(forKey: key)
             UserDefaults.standard.removeObject(forKey: key)
         }
     }
 
     override func tearDown() {
-        for key in [thresholdKey, pausedKey, pauseExpiresAtKey, warningStyleKey] {
+        for key in [thresholdKey, pausedKey, pauseExpiresAtKey, warningStyleKey, animationKey] {
             if let value = savedValues[key] ?? nil {
                 UserDefaults.standard.set(value, forKey: key)
             } else {
@@ -247,11 +248,12 @@ final class AppDelegateTests: XCTestCase {
         XCTAssertFalse(delegate.isBlackedOut)
     }
 
-    func testWarningStyleOffShowsNoWarningButStillBlacksOut() throws {
+    func testWarningAndAnimationOffShowNothingButStillBlackOut() throws {
         let screens = try requireScreens()
         let clock = TestClock()
         UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
         UserDefaults.standard.set(WarningStyle.off.rawValue, forKey: warningStyleKey)
+        UserDefaults.standard.set(BlackoutAnimation.none.rawValue, forKey: animationKey)
         let warning = WarningController()
         defer { warning.hide() }
         let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens, warning: warning)
@@ -277,7 +279,7 @@ final class AppDelegateTests: XCTestCase {
 
         delegate.tick()
 
-        XCTAssertEqual(delegate.statusTitle, "◐")
+        XCTAssertEqual(delegate.statusTitle, "")
     }
 
     func testStatusTitleShowsCountdownInLastMinuteAndClearsWhenMicActive() throws {
@@ -291,11 +293,11 @@ final class AppDelegateTests: XCTestCase {
 
         clock.advance(by: 18)
         delegate.tick()
-        XCTAssertEqual(delegate.statusTitle, "◐ 0:42")
+        XCTAssertEqual(delegate.statusTitle, "0:42")
 
         micActive = true
         delegate.tick()
-        XCTAssertEqual(delegate.statusTitle, "◐")
+        XCTAssertEqual(delegate.statusTitle, "")
     }
 
     func testFormatCountdown() {
@@ -304,6 +306,43 @@ final class AppDelegateTests: XCTestCase {
         XCTAssertEqual(AppDelegate.formatCountdown(59), "0:59")
         XCTAssertEqual(AppDelegate.formatCountdown(60), "1:00")
         XCTAssertEqual(AppDelegate.formatCountdown(192), "3:12")
+    }
+
+    // MARK: - Paused menu bar icon
+
+    func testPausingDimsIconAndCountsDownToResume() throws {
+        let screens = try requireScreens()
+        let clock = TestClock()
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: screens)
+        XCTAssertFalse(delegate.isStatusDimmed)
+
+        delegate.togglePaused()
+        XCTAssertTrue(delegate.isStatusDimmed)
+        XCTAssertEqual(delegate.statusTitle, "30:00")
+        XCTAssertEqual(delegate.statusLineText(), "Paused — resumes in 30:00")
+
+        clock.advance(by: 48)
+        delegate.tick()
+        XCTAssertEqual(delegate.statusTitle, "29:12")
+
+        delegate.togglePaused()
+        XCTAssertFalse(delegate.isStatusDimmed)
+        XCTAssertEqual(delegate.statusTitle, "")
+    }
+
+    func testPauseCountsDownAndExpiresWithNoDisplaySelected() {
+        let clock = TestClock()
+        let delegate = makeDelegate(clock: clock, micActive: { false }, screens: [])
+        delegate.togglePaused()
+
+        clock.advance(by: 60)
+        delegate.tick()
+        XCTAssertEqual(delegate.statusTitle, "29:00")
+
+        clock.advance(by: 29 * 60)
+        delegate.tick()
+        XCTAssertFalse(delegate.isStatusDimmed)
+        XCTAssertEqual(delegate.statusTitle, "")
     }
 
     // MARK: - Menu status line

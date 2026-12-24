@@ -1,25 +1,36 @@
 import AppKit
 import QuartzCore
 
-/// How the pre-blackout warning looks. `off` shows nothing at all.
-/// New cases go before `off` so the menu keeps "Off" last.
+/// How the countdown before a blackout looks. How the picture then goes away
+/// is `BlackoutAnimation`. New cases go before `off` so the menu keeps "Off"
+/// last.
 enum WarningStyle: String, CaseIterable {
-    case glowAndFade, glow, beam, fade, off
+    case notch, glow, beam, off
+
+    static let defaultsKey = "com.oledguard.warningStyle"
 
     var title: String {
         switch self {
-        case .glowAndFade: return "Edge Glow + Fade"
+        case .notch: return "Notch Countdown"
         case .glow: return "Edge Glow"
         case .beam: return "Countdown Beam"
-        case .fade: return "Fade to Black"
         case .off: return "Off"
         }
     }
 
-    var hasGlow: Bool { self == .glowAndFade || self == .glow }
+    var hasGlow: Bool { self == .glow }
     var hasBeam: Bool { self == .beam }
-    var hasFade: Bool { self == .glowAndFade || self == .beam || self == .fade }
     var hasCountdownPill: Bool { hasGlow || hasBeam }
+
+    /// Before 0.3 the fade was part of the style ("glowAndFade", "fade");
+    /// `BlackoutAnimation.resolve` picks up that half of the old choice.
+    static func resolve(stored: String?) -> WarningStyle {
+        switch stored {
+        case "glowAndFade": return .glow
+        case "fade": return .off
+        default: return stored.flatMap(WarningStyle.init(rawValue:)) ?? .notch
+        }
+    }
 }
 
 /// Click-through, transparent overlay that must never take key status or
@@ -27,9 +38,9 @@ enum WarningStyle: String, CaseIterable {
 /// a `.nonactivatingPanel` that refuses key and main.
 final class WarningWindow: NSPanel {
     let glowLayer = CALayer()
-    let fadeLayer = CALayer()
     let countdownLabel = NSTextField(labelWithString: "")
     let pill = NSVisualEffectView()
+    var notch: NotchCountdownView?
 
     override init(
         contentRect: NSRect,
@@ -49,26 +60,30 @@ final class WarningWindow: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Shows a gentle warning (edge glow, countdown pill, fade to black) on the
-/// selected displays shortly before `BlackoutController` takes over. All
-/// ramps are Core Animation animations started once in `show`, so there is
-/// no per-tick drawing; `update(remaining:)` only changes the label text.
+/// Shows the countdown (`WarningStyle`) and then the switch-off animation
+/// (`BlackoutAnimation`) on the selected displays shortly before
+/// `BlackoutController` takes over. All motion is Core Animation, started
+/// once in `show`; the timer here only changes the label text.
 final class WarningController {
     private var windows: [WarningWindow] = []
+    /// Faster than the app's one-second poll, whose drift against the
+    /// deadline would make the visible countdown skip or repeat numbers.
+    private var countdownTimer: Timer?
 
     var isShowing: Bool { !windows.isEmpty }
     var windowCount: Int { windows.count }
     var isAnyWindowKey: Bool { windows.contains { $0.isKeyWindow } }
 
     private static let maxGlowOpacity: Float = 0.85
-    private static let maxFadeDuration: TimeInterval = 2.5
     private static let glowThickness: CGFloat = 90
 
     /// `lead` is the number of seconds until blackout when the warning
-    /// starts. No-op if already showing or `style == .off`.
-    func show(on screens: [NSScreen], lead: TimeInterval, style: WarningStyle) {
-        guard windows.isEmpty, style != .off else { return }
+    /// starts. No-op if already showing or there is nothing to show.
+    func show(on screens: [NSScreen], lead: TimeInterval, style: WarningStyle, animation: BlackoutAnimation) {
+        guard windows.isEmpty, style != .off || animation != .none else { return }
         let lead = max(lead, 0.1)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animation = animation.resolved(reduceMotion: reduceMotion)
 
         for screen in screens {
             let window = WarningWindow(
@@ -93,30 +108,54 @@ final class WarningController {
                 configureGlow(in: window, root: root, lead: lead)
             }
             if style.hasBeam {
-                configureBeam(root: root, lead: lead)
+                // The loop visibly closes on top of a fade; any other
+                // animation has to cover it to look right.
+                configureBeam(root: root, lead: lead, aboveBlack: animation == .fade)
             }
             if style.hasCountdownPill {
                 configurePill(in: window, root: root, lead: lead)
             }
-            if style.hasFade {
-                configureFade(in: window, root: root, lead: lead)
+            if style == .notch {
+                let notch = NotchCountdownView(screen: screen, lead: lead, reduceMotion: reduceMotion)
+                root.addSubview(notch)
+                window.notch = notch
+            }
+            if let layer = root.layer {
+                BlackoutAnimator.add(animation, to: layer, lead: lead, scale: screen.backingScaleFactor)
             }
 
             windows.append(window)
             window.orderFrontRegardless()
         }
+
+        guard !windows.isEmpty else { return }
+        update(remaining: lead)
+        let deadline = CACurrentMediaTime() + lead
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.update(remaining: deadline - CACurrentMediaTime())
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        countdownTimer = timer
     }
 
-    /// Updates the countdown label, e.g. "Screen off in 7s".
-    func update(remaining: TimeInterval) {
-        let text = "Screen off in \(max(0, Int(remaining.rounded(.up))))s"
-        for window in windows where window.countdownLabel.stringValue != text {
-            window.countdownLabel.stringValue = text
+    /// Updates the countdown text: "Screen off in 7s", or "7" in the notch.
+    private func update(remaining: TimeInterval) {
+        let seconds = Self.displayedSeconds(remaining: remaining)
+        for window in windows {
+            let label = window.notch?.secondsLabel ?? window.countdownLabel
+            let text = window.notch == nil ? "Screen off in \(seconds)s" : "\(seconds)"
+            if label.stringValue != text { label.stringValue = text }
         }
+    }
+
+    static func displayedSeconds(remaining: TimeInterval) -> Int {
+        max(0, Int(remaining.rounded(.up)))
     }
 
     /// Instant: removes all windows with no fade-out.
     func hide() {
+        countdownTimer?.invalidate()
+        countdownTimer = nil
         for window in windows {
             window.contentView?.layer?.sublayers?.forEach { $0.removeAllAnimations() }
             window.orderOut(nil)
@@ -186,7 +225,7 @@ final class WarningController {
     /// lead, clockwise from top-center: when it closes the loop, the screen
     /// goes black. The sweep *is* the countdown, so it isn't affected by
     /// Reduce Motion (it's a progress indicator, not decoration).
-    private func configureBeam(root: NSView, lead: TimeInterval) {
+    private func configureBeam(root: NSView, lead: TimeInterval, aboveBlack: Bool) {
         let amber = NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.15, alpha: 1)
         let inset: CGFloat = 6
         let r = root.bounds.insetBy(dx: inset, dy: inset)
@@ -211,9 +250,7 @@ final class WarningController {
             line.lineCap = .round
             line.lineJoin = .round
             line.strokeEnd = 1
-            // Above the fade layer, so the loop visibly closes on an
-            // already-black screen right before blackout takes over.
-            line.zPosition = 1001
+            line.zPosition = BlackoutAnimator.zPosition + (aboveBlack ? 1 : -1)
             root.layer?.addSublayer(line)
 
             let sweep = CABasicAnimation(keyPath: "strokeEnd")
@@ -262,24 +299,5 @@ final class WarningController {
         fadeIn.toValue = 1
         fadeIn.duration = min(1, lead)
         pill.layer?.add(fadeIn, forKey: "fadeIn")
-    }
-
-    private func configureFade(in window: WarningWindow, root: NSView, lead: TimeInterval) {
-        let duration = min(Self.maxFadeDuration, lead)
-        let layer = window.fadeLayer
-        layer.frame = root.bounds
-        layer.backgroundColor = NSColor.black.cgColor
-        layer.opacity = 1
-        // Above the glow and the pill.
-        layer.zPosition = 1000
-        root.layer?.addSublayer(layer)
-
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = duration
-        fade.beginTime = CACurrentMediaTime() + lead - duration
-        fade.fillMode = .backwards
-        layer.add(fade, forKey: "fade")
     }
 }

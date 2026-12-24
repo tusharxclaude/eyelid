@@ -16,7 +16,7 @@ final class WarningControllerTests: XCTestCase {
         let screens = try requireScreens()
         let controller = WarningController()
 
-        controller.show(on: screens, lead: 10, style: .glowAndFade)
+        controller.show(on: screens, lead: 10, style: .notch, animation: .crt)
 
         XCTAssertTrue(controller.isShowing)
         XCTAssertEqual(controller.windowCount, screens.count)
@@ -28,9 +28,9 @@ final class WarningControllerTests: XCTestCase {
         let screens = try requireScreens()
         let controller = WarningController()
 
-        controller.show(on: screens, lead: 10, style: .glow)
+        controller.show(on: screens, lead: 10, style: .glow, animation: .none)
         let count = controller.windowCount
-        controller.show(on: screens, lead: 10, style: .fade)
+        controller.show(on: screens, lead: 10, style: .off, animation: .fade)
 
         XCTAssertEqual(controller.windowCount, count)
 
@@ -41,7 +41,7 @@ final class WarningControllerTests: XCTestCase {
         let screens = try requireScreens()
         let controller = WarningController()
 
-        controller.show(on: screens, lead: 10, style: .off)
+        controller.show(on: screens, lead: 10, style: .off, animation: .none)
 
         XCTAssertFalse(controller.isShowing)
         XCTAssertEqual(controller.windowCount, 0)
@@ -51,7 +51,7 @@ final class WarningControllerTests: XCTestCase {
         let screens = try requireScreens()
         let controller = WarningController()
 
-        controller.show(on: screens, lead: 10, style: .fade)
+        controller.show(on: screens, lead: 10, style: .off, animation: .fade)
         controller.hide()
 
         XCTAssertFalse(controller.isShowing)
@@ -68,7 +68,7 @@ final class WarningControllerTests: XCTestCase {
         let screens = try requireScreens()
         let controller = WarningController()
 
-        controller.show(on: screens, lead: 10, style: .glowAndFade)
+        controller.show(on: screens, lead: 10, style: .notch, animation: .crt)
 
         XCTAssertFalse(controller.isAnyWindowKey)
         let window = WarningWindow(
@@ -81,18 +81,23 @@ final class WarningControllerTests: XCTestCase {
         controller.hide()
     }
 
-    func testUpdateSetsCountdownText() throws {
+    func testDisplayedSecondsRoundsUpAndStopsAtZero() {
+        XCTAssertEqual(WarningController.displayedSeconds(remaining: 10), 10)
+        XCTAssertEqual(WarningController.displayedSeconds(remaining: 9.1), 10)
+        XCTAssertEqual(WarningController.displayedSeconds(remaining: 0.1), 1)
+        XCTAssertEqual(WarningController.displayedSeconds(remaining: -0.5), 0)
+    }
+
+    func testEveryStyleAndAnimationCombinationShows() throws {
         let screens = try requireScreens()
-        let controller = WarningController()
-
-        controller.show(on: screens, lead: 10, style: .glow)
-        controller.update(remaining: 7)
-
-        // Reach the labels via the NSApp window list is brittle; just ensure no crash
-        // and that update after hide is a no-op.
-        controller.hide()
-        controller.update(remaining: 3)
-        XCTAssertFalse(controller.isShowing)
+        for style in WarningStyle.allCases {
+            for animation in BlackoutAnimation.allCases where style != .off || animation != .none {
+                let controller = WarningController()
+                controller.show(on: screens, lead: 10, style: style, animation: animation)
+                XCTAssertEqual(controller.windowCount, screens.count, "\(style) + \(animation)")
+                controller.hide()
+            }
+        }
     }
 
     func testBeamShowsOneWindowPerScreen() throws {
@@ -101,22 +106,54 @@ final class WarningControllerTests: XCTestCase {
         let controller = WarningController()
         defer { controller.hide() }
 
-        controller.show(on: screens, lead: 10, style: .beam)
+        controller.show(on: screens, lead: 10, style: .beam, animation: .fade)
 
         XCTAssertEqual(controller.windowCount, screens.count)
         XCTAssertFalse(controller.isAnyWindowKey)
     }
 
-    func testBeamIncludesFadeAndCountdown() {
-        XCTAssertTrue(WarningStyle.beam.hasBeam)
-        XCTAssertTrue(WarningStyle.beam.hasFade)
-        XCTAssertTrue(WarningStyle.beam.hasCountdownPill)
-        XCTAssertFalse(WarningStyle.beam.hasGlow)
-        XCTAssertFalse(WarningStyle.fade.hasCountdownPill)
+    func testReduceMotionReplacesEveryAnimationWithFade() {
+        for animation in BlackoutAnimation.allCases {
+            XCTAssertEqual(animation.resolved(reduceMotion: false), animation)
+            XCTAssertEqual(animation.resolved(reduceMotion: true), animation == .none ? .none : .fade)
+        }
     }
 
-    func testStyleTitles() {
-        XCTAssertEqual(WarningStyle.allCases.map(\.title),
-                       ["Edge Glow + Fade", "Edge Glow", "Countdown Beam", "Fade to Black", "Off"])
+    // MARK: - Settings saved by versions where the fade was part of the style
+
+    func testDefaultsAreNotchAndCRT() {
+        XCTAssertEqual(WarningStyle.resolve(stored: nil), .notch)
+        XCTAssertEqual(BlackoutAnimation.resolve(stored: nil, storedStyle: nil), .crt)
+    }
+
+    func testOldStylesKeepTheirLook() {
+        let expected: [(String, WarningStyle, BlackoutAnimation)] = [
+            ("glowAndFade", .glow, .fade), ("glow", .glow, .none), ("beam", .beam, .fade),
+            ("fade", .off, .fade), ("off", .off, .none),
+        ]
+        for (stored, style, animation) in expected {
+            XCTAssertEqual(WarningStyle.resolve(stored: stored), style, stored)
+            XCTAssertEqual(BlackoutAnimation.resolve(stored: nil, storedStyle: stored), animation, stored)
+        }
+    }
+
+    func testStoredAnimationWinsOverOldStyle() {
+        XCTAssertEqual(BlackoutAnimation.resolve(stored: "crt", storedStyle: "beam"), .crt)
+    }
+
+    // MARK: - Notch geometry
+
+    func testNotchGrowsOutOfCameraHousing() {
+        let housing = NotchCountdownView.housingSize(topInset: 32, screenWidth: 1512, leftWidth: 656, rightWidth: 656)
+        XCTAssertEqual(housing, CGSize(width: 200, height: 32))
+        XCTAssertEqual(
+            NotchCountdownView.expandedSize(housing: housing).height, 32 + NotchCountdownView.contentHeight
+        )
+    }
+
+    func testNotchOnDisplayWithoutHousingHasNoInset() {
+        let housing = NotchCountdownView.housingSize(topInset: 0, screenWidth: 3440, leftWidth: nil, rightWidth: nil)
+        XCTAssertEqual(housing.height, 0)
+        XCTAssertEqual(NotchCountdownView.expandedSize(housing: housing).height, NotchCountdownView.contentHeight)
     }
 }

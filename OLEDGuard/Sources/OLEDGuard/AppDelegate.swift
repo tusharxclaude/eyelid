@@ -6,9 +6,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let blackout: BlackoutController
     private let warning: WarningController
     /// Top line of the menu ("Blackout in 3:12", "Exempt — mic active"),
-    /// refreshed in `menuWillOpen` since the poll timer doesn't fire while
-    /// the menu is tracking.
+    /// refreshed when the menu opens and on every tick while it is open.
     private var statusLineItem: NSMenuItem?
+    private var isMenuOpen = false
+    /// Separate from `warning`, which `tick()` hides whenever the idle clock
+    /// isn't in its warning phase.
+    private let preview = WarningController()
+    private var previewTimer: Timer?
     private var pollTimer: Timer?
     private var statusItem: NSStatusItem?
     private var lastKnownMicActive: Bool?
@@ -24,14 +28,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     var isBlackedOut: Bool { blackout.isBlackedOut }
     var isWarning: Bool { warning.isShowing }
-    /// The menu bar title, exposed for tests ("◐" or "◐ 0:42").
-    private(set) var statusTitle = AppDelegate.idleStatusTitle
+    /// The text next to the menu bar icon, exposed for tests ("" or "0:42").
+    private(set) var statusTitle = ""
+    /// Whether the menu bar icon is greyed out, exposed for tests.
+    private(set) var isStatusDimmed = false
 
     private static let thresholdKey = "com.oledguard.idleThresholdSeconds"
     private static let pausedKey = "com.oledguard.isPaused"
     private static let pauseExpiresAtKey = "com.oledguard.pauseExpiresAt"
-    private static let warningStyleKey = "com.oledguard.warningStyle"
-    private static let idleStatusTitle = "◐"
+    private static let previewLead: TimeInterval = 5
     /// The menu bar shows a countdown only for the last minute — it isn't on
     /// the OLED, so it can be on screen longer than the on-display warning.
     private static let menuBarCountdownWindow: TimeInterval = 60
@@ -76,11 +81,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private var warningStyle: WarningStyle {
+        get { .resolve(stored: UserDefaults.standard.string(forKey: WarningStyle.defaultsKey)) }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: WarningStyle.defaultsKey) }
+    }
+
+    private var blackoutAnimation: BlackoutAnimation {
         get {
-            UserDefaults.standard.string(forKey: Self.warningStyleKey)
-                .flatMap(WarningStyle.init(rawValue:)) ?? .glowAndFade
+            .resolve(
+                stored: UserDefaults.standard.string(forKey: BlackoutAnimation.defaultsKey),
+                storedStyle: UserDefaults.standard.string(forKey: WarningStyle.defaultsKey)
+            )
         }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: Self.warningStyleKey) }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: BlackoutAnimation.defaultsKey) }
     }
 
     private var pauseExpiresAt: Date? {
@@ -92,11 +104,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.setActivationPolicy(.accessory)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = Self.idleStatusTitle
+        // A template image, so the system tints it for light/dark menu bars.
+        let icon = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "OLED Guard")
+        icon?.isTemplate = true
+        item.button?.image = icon
+        item.button?.imagePosition = .imageLeading
         item.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         statusItem = item
 
         rebuildMenu()
+        updateStatusItem()
         setUpNotifications()
 
         idleClock.onRealInput = { [weak self] in
@@ -116,9 +133,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
 
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        // Common modes, so the countdowns keep running while the menu is open.
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
     }
 
     private func setUpNotifications() {
@@ -146,14 +166,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func tick() {
-        let selectedScreens = selectedScreensProvider()
-        guard !selectedScreens.isEmpty else { return }
-
-        idleClock.pollSecureInputFallback()
-
+        // Runs even with no display selected: the pause countdown in the
+        // menu bar still has to move, and end.
         if isPaused, BlackoutPolicy.isPauseExpired(pauseExpiresAt: pauseExpiresAt, now: now()) {
             expirePause()
         }
+        defer {
+            if isMenuOpen { statusLineItem?.title = statusLineText() }
+        }
+
+        let selectedScreens = selectedScreensProvider()
+        guard !selectedScreens.isEmpty else {
+            updateStatusItem()
+            return
+        }
+
+        idleClock.pollSecureInputFallback()
 
         let micActive = micActiveProvider()
         if micActive != lastKnownMicActive {
@@ -185,27 +213,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // Lead is the time actually left, so the glow ramp and fade
             // still end on time if the warning starts mid-way (e.g. the
             // style was switched on, or a tick ran late).
-            warning.show(on: selectedScreens, lead: remaining, style: warningStyle)
-            warning.update(remaining: remaining)
+            warning.show(on: selectedScreens, lead: remaining, style: warningStyle, animation: blackoutAnimation)
         case .blackout:
             if !blackout.isBlackedOut { blackout.show(on: selectedScreens) }
             // After the blackout is up, so there's no lit frame in between.
             warning.hide()
         }
 
-        let countingDown = !isPaused && !micActive
-        updateStatusTitle(remaining: countingDown ? threshold - idle : nil)
+        updateStatusItem(untilBlackout: micActive ? nil : threshold - idle)
     }
 
-    /// "◐ 0:42" during the last minute before blackout, plain "◐" otherwise.
-    private func updateStatusTitle(remaining: TimeInterval?) {
-        var title = Self.idleStatusTitle
-        if let remaining, remaining > 0, remaining <= Self.menuBarCountdownWindow {
-            title += " " + Self.formatCountdown(remaining)
+    /// Paused: greyed-out icon with the time until protection resumes.
+    /// Otherwise the plain icon, plus "0:42" in the last minute before
+    /// blackout.
+    private func updateStatusItem(untilBlackout: TimeInterval? = nil) {
+        var title = ""
+        if isPaused {
+            if let pauseExpiresAt {
+                title = Self.formatCountdown(pauseExpiresAt.timeIntervalSince(now()))
+            }
+        } else if let untilBlackout, untilBlackout > 0, untilBlackout <= Self.menuBarCountdownWindow {
+            title = Self.formatCountdown(untilBlackout)
         }
-        guard title != statusTitle else { return }
-        statusTitle = title
-        statusItem?.button?.title = title
+        if title != statusTitle {
+            statusTitle = title
+            statusItem?.button?.title = title
+        }
+        isStatusDimmed = isPaused
+        if let button = statusItem?.button, button.appearsDisabled != isPaused {
+            button.appearsDisabled = isPaused
+        }
     }
 
     static func formatCountdown(_ seconds: TimeInterval) -> String {
@@ -215,8 +252,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// What the top line of the menu says right now.
     func statusLineText() -> String {
+        if isPaused {
+            guard let pauseExpiresAt else { return "Paused" }
+            return "Paused — resumes in " + Self.formatCountdown(pauseExpiresAt.timeIntervalSince(now()))
+        }
         if selectedScreensProvider().isEmpty { return "No OLED display selected" }
-        if isPaused { return "Paused" }
         if micActiveProvider() { return "Exempt — mic active" }
         if blackout.isBlackedOut { return "Blacked out" }
         let remaining = idleThreshold - idleClock.idleInterval
@@ -224,7 +264,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        isMenuOpen = true
         statusLineItem?.title = statusLineText()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
     }
 
     private func handleRealInput() {
@@ -299,20 +344,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             menu.addItem(menuItem)
         }
 
-        let styleMenu = NSMenu()
-        for style in WarningStyle.allCases {
-            let styleItem = NSMenuItem(
-                title: style.title, action: #selector(setWarningStyle(_:)), keyEquivalent: ""
-            )
-            styleItem.target = self
-            styleItem.state = warningStyle == style ? .on : .off
-            styleItem.representedObject = style.rawValue
-            styleMenu.addItem(styleItem)
-        }
-        let styleParent = NSMenuItem(title: "Warning Before Blackout", action: nil, keyEquivalent: "")
-        styleParent.submenu = styleMenu
         menu.addItem(.separator())
-        menu.addItem(styleParent)
+        menu.addItem(
+            submenuItem(
+                title: "Warning Before Blackout", action: #selector(setWarningStyle(_:)),
+                choices: WarningStyle.allCases.map { ($0.title, $0.rawValue) }, selected: warningStyle.rawValue
+            )
+        )
+        menu.addItem(
+            submenuItem(
+                title: "Blackout Animation", action: #selector(setBlackoutAnimation(_:)),
+                choices: BlackoutAnimation.allCases.map { ($0.title, $0.rawValue) },
+                selected: blackoutAnimation.rawValue
+            )
+        )
+        // With both off there is nothing to preview; no action greys it out.
+        let hasPreview = warningStyle != .off || blackoutAnimation != .none
+        let previewItem = NSMenuItem(
+            title: "Preview Blackout", action: hasPreview ? #selector(showPreview) : nil, keyEquivalent: ""
+        )
+        previewItem.target = self
+        menu.addItem(previewItem)
 
         menu.addItem(.separator())
         let launchItem = NSMenuItem(
@@ -324,10 +376,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         menu.addItem(.separator())
         let pauseItem = NSMenuItem(
-            title: "Pause Blackout", action: #selector(togglePaused), keyEquivalent: ""
+            title: isPaused ? "Resume Blackout Now" : "Pause Blackout for 30 min",
+            action: #selector(togglePaused), keyEquivalent: ""
         )
         pauseItem.target = self
-        pauseItem.state = isPaused ? .on : .off
         menu.addItem(pauseItem)
 
         menu.addItem(.separator())
@@ -335,6 +387,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             .target = self
 
         statusItem?.menu = menu
+    }
+
+    private func submenuItem(
+        title: String, action: Selector, choices: [(title: String, rawValue: String)], selected: String
+    ) -> NSMenuItem {
+        let submenu = NSMenu()
+        for choice in choices {
+            let item = NSMenuItem(title: choice.title, action: action, keyEquivalent: "")
+            item.target = self
+            item.state = choice.rawValue == selected ? .on : .off
+            item.representedObject = choice.rawValue
+            submenu.addItem(item)
+        }
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        parent.submenu = submenu
+        return parent
     }
 
     @objc private func toggleDisplay(_ sender: NSMenuItem) {
@@ -358,10 +426,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard let raw = sender.representedObject as? String,
             let style = WarningStyle(rawValue: raw)
         else { return }
+        // Pin the animation first: while none is stored, it is derived from
+        // the stored style (see `BlackoutAnimation.resolve`) and would change.
+        let animation = blackoutAnimation
+        blackoutAnimation = animation
         warningStyle = style
         // A warning already on screen keeps its old look otherwise.
         warning.hide()
         rebuildMenu()
+    }
+
+    @objc private func setBlackoutAnimation(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+            let animation = BlackoutAnimation(rawValue: raw)
+        else { return }
+        blackoutAnimation = animation
+        warning.hide()
+        rebuildMenu()
+    }
+
+    /// Plays the current warning and animation on the selected displays (or
+    /// the main one), shortened. Real input doesn't cancel it: the mouse is
+    /// still moving from the click that started it.
+    @objc private func showPreview() {
+        previewTimer?.invalidate()
+        preview.hide()
+        let selected = selectedScreensProvider()
+        let screens = selected.isEmpty ? [NSScreen.main].compactMap { $0 } : selected
+        preview.show(on: screens, lead: Self.previewLead, style: warningStyle, animation: blackoutAnimation)
+        let timer = Timer(timeInterval: Self.previewLead + 0.6, repeats: false) { [weak self] _ in
+            self?.preview.hide()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        previewTimer = timer
     }
 
     @objc private func toggleLaunchAtLogin() {
@@ -369,10 +466,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         rebuildMenu()
     }
 
-    @objc private func togglePaused() {
+    @objc func togglePaused() {
         isPaused.toggle()
         if isPaused {
-            pauseExpiresAt = Date().addingTimeInterval(Self.pauseDuration)
+            pauseExpiresAt = now().addingTimeInterval(Self.pauseDuration)
             warning.hide()
             blackout.hide()
         } else {
@@ -381,12 +478,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // built up while paused — give it a fresh idle window.
             idleClock.markInputNow()
         }
+        updateStatusItem()
         rebuildMenu()
     }
 
     /// Fires from `tick()` once `pauseExpiresAt` has passed — not a user
     /// action, so unlike the other toggles it has to rebuild the menu
-    /// itself to keep the "Pause Blackout" checkmark from going stale.
+    /// itself to keep the pause item from going stale.
     private func expirePause() {
         isPaused = false
         pauseExpiresAt = nil
@@ -397,9 +495,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func extendPause() {
         isPaused = true
-        pauseExpiresAt = Date().addingTimeInterval(Self.pauseDuration)
+        pauseExpiresAt = now().addingTimeInterval(Self.pauseDuration)
         warning.hide()
         blackout.hide()
+        updateStatusItem()
         rebuildMenu()
     }
 
