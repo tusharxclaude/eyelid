@@ -532,9 +532,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         model.requestScreenRecording = { [weak self] in self?.requestScreenRecording() }
         model.blackOutNow = { [weak self] in self?.blackOutNow() }
         model.toggleLaunchAtLogin = { [weak self] in
-            LaunchAtLogin.setEnabled(!LaunchAtLogin.isEnabled)
+            self?.model.isLaunchAtLoginRefused = !LaunchAtLogin.setEnabled(!LaunchAtLogin.isEnabled)
             self?.refreshModel()
         }
+        model.openLoginItems = { LaunchAtLogin.openSystemSettings() }
         model.preview = { [weak self] in self?.showPreview(style: $0, animation: $1) }
         model.openSettings = { [weak self] in self?.settingsWindow.show($0) }
         model.quit = { NSApp.terminate(nil) }
@@ -555,6 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         model.animation = blackoutAnimation
         model.isPaused = isPaused
         model.launchAtLogin = LaunchAtLogin.isEnabled
+        if model.launchAtLogin { model.isLaunchAtLoginRefused = false }
         model.preferences = preferences
         model.hasScreenRecording = ScreenCapture.isAllowed
         refreshStats()

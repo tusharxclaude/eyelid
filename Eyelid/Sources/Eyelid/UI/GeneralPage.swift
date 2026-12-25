@@ -40,6 +40,17 @@ struct GeneralPage: View {
                     SwitchRow(title: "Launch at login", isOn: model.launchAtLogin) {
                         model.toggleLaunchAtLogin()
                     }
+                    if model.isLaunchAtLoginRefused {
+                        HStack {
+                            Text("macOS didn't allow this. In Login Items, remove any old OLEDGuard or Eyelid entry, then try again.")
+                                .font(.callout)
+                                .foregroundColor(Theme.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 12)
+                            Button("Open Login Items") { model.openLoginItems() }
+                                .themeButtonStyle()
+                        }
+                    }
                     SwitchRow(
                         title: "Shortcut to black out now (\(GlobalHotKey.title))",
                         isOn: model.preferences.blackoutShortcutEnabled
