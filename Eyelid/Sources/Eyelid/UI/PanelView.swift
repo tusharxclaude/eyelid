@@ -65,6 +65,15 @@ struct PanelView: View {
 
             divider
 
+            if let version = model.pendingUpdate {
+                Button("Update to Eyelid \(version)…") {
+                    close()
+                    model.checkForUpdates()
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(Theme.accent)
+            }
+
             HStack {
                 Button("Settings…") {
                     close()

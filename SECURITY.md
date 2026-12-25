@@ -15,7 +15,7 @@ Please include:
 
 ## Scope
 
-In scope: the Eyelid app itself (event tap usage, permission handling, data it reads/stores) and its build/release pipeline (`.github/workflows/`).
+In scope: the Eyelid app itself (event tap usage, permission handling, data it reads/stores) and its update and release pipeline (Sparkle, `.github/workflows/`, `scripts/`).
 
 Out of scope: third-party apps mentioned in the docs for compatibility reasons (e.g. Amphetamine), and macOS itself.
 

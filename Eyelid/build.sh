@@ -45,32 +45,50 @@ if [ ! -f "$APP/Contents/Resources/Assets.car" ]; then
     exit 1
 fi
 
-# Prefer a real signing identity over ad-hoc (`-sign -`): ad-hoc signatures
-# are derived from the binary's own hash, so they change on every rebuild
-# and macOS silently drops any previously-granted Input Monitoring
-# permission (see docs/adr/0003 and issue #3). A Developer ID or even a
-# free "Apple Development" identity has a stable Team ID, so the grant
-# survives rebuilds/updates. Falls back to ad-hoc if neither is installed
-# (e.g. on CI), matching the previous behavior.
-# The `|| true` on the grep stage matters: under `set -eo pipefail`, grep's
-# exit 1 on "no match" (the normal case on CI, which has no identity
-# installed) would otherwise kill the script before it reaches the ad-hoc
-# fallback below.
-SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
-    | { grep -o '"Developer ID Application:[^"]*"\|"Apple Development:[^"]*"' || true; } \
-    | head -1 | tr -d '"')"
+# SwiftPM leaves the framework next to the binary. Eyelid isn't sandboxed, so
+# it doesn't need Sparkle's XPC services.
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$("${BUILD[@]}" --show-bin-path)/Sparkle.framework" "$SPARKLE"
+rm -rf "$SPARKLE/XPCServices" "$SPARKLE/Versions/B/XPCServices"
+cp .build/checkouts/Sparkle/LICENSE "$APP/Contents/Resources/Sparkle-LICENSE.txt"
+
+# macOS ties the Input Monitoring grant to the signature. An ad-hoc one (`-`)
+# is only the binary's own hash, so the grant is lost on every rebuild (see
+# docs/adr/0003 and issue #3). A certificate, even a self-signed one, keeps it.
+#
+# EYELID_SIGN_IDENTITY is the release certificate, set by release.yml. Only
+# builds signed with it update themselves. Other builds use a certificate from
+# the keychain if there is one. The `|| true` keeps grep's exit 1 on "no
+# match" from ending the script before the ad-hoc fallback.
+if [ -n "${EYELID_SIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY="$EYELID_SIGN_IDENTITY"
+    if [ -z "$(plutil -extract SUPublicEDKey raw "$APP/Contents/Info.plist")" ]; then
+        echo "SUPublicEDKey is empty. Run scripts/setup-release-signing.sh first." >&2
+        exit 1
+    fi
+else
+    plutil -remove SUFeedURL "$APP/Contents/Info.plist"
+    plutil -remove SUPublicEDKey "$APP/Contents/Info.plist"
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | { grep -o '"Developer ID Application:[^"]*"\|"Apple Development:[^"]*"' || true; } \
+        | head -1 | tr -d '"')"
+fi
 
 if [ -z "$SIGN_IDENTITY" ]; then
-    echo "No Developer ID / Apple Development signing identity found — using ad-hoc signing."
-    echo "Ad-hoc signatures change on every rebuild, so Input Monitoring permission will"
-    echo "need re-granting after each update (delete the old entry in System Settings >"
-    echo "Privacy & Security > Input Monitoring first if re-enabling it doesn't work)."
+    echo "No signing certificate found, using ad-hoc signing. Input Monitoring will need"
+    echo "granting again after each rebuild (if switching it back on doesn't work, delete"
+    echo "the old entry in System Settings > Privacy & Security > Input Monitoring first)."
     SIGN_IDENTITY="-"
 else
     echo "Signing with: $SIGN_IDENTITY"
 fi
 
-codesign --force --deep --sign "$SIGN_IDENTITY" "$APP"
+# Inside out, as each signature seals what it contains.
+for item in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE" "$APP"; do
+    codesign --force --sign "$SIGN_IDENTITY" "$item"
+done
+codesign --verify --deep --strict "$APP"
 
 echo "Built $APP"
 echo "First launch: System Settings > Privacy & Security > Input Monitoring > enable Eyelid"

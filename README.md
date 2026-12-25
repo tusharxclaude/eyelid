@@ -44,9 +44,9 @@ See [SPEC.md](SPEC.md) for the full design spec (including cut/future ideas) and
 
 ## Install
 
-Download the latest build from [Releases](https://github.com/tusharxclaude/oled-protection/releases), unzip, and move `Eyelid.app` to `/Applications`.
+Download the latest build from [Releases](https://github.com/tusharxclaude/eyelid/releases), unzip, and move `Eyelid.app` to `/Applications`.
 
-The app is ad-hoc signed (not notarized), so macOS Gatekeeper will block the first launch. Allow it once:
+The app is not notarized by Apple, so macOS Gatekeeper will block the first launch. Allow it once:
 
 - **macOS 15 or later:** try to open the app, dismiss the warning, then click **Open Anyway** in **System Settings → Privacy & Security**.
 - **macOS 13 and 14:** right-click the app and choose **Open**.
@@ -54,6 +54,12 @@ The app is ad-hoc signed (not notarized), so macOS Gatekeeper will block the fir
 On first launch, Eyelid needs **Input Monitoring** permission to detect real keyboard/mouse activity (this is what lets it tell your actual input apart from a synthetic cursor-jiggler). Grant it in **System Settings → Privacy & Security → Input Monitoring**, then relaunch.
 
 No display is protected until you choose one, so Eyelid opens Settings at launch until you have.
+
+### Updates
+
+Eyelid can check for new versions and install them. It asks before it starts checking on its own, and you can change that or check by hand in **Settings → General → Updates**. When an update is waiting, a dot appears on the menu bar icon.
+
+Version 0.3.0 and earlier can't update themselves. Download the new version once, replace the old app, and grant Input Monitoring again: remove the old Eyelid entry from the list first if switching it on has no effect. Later updates should keep the permission.
 
 ### Upgrading from OLED Guard
 
@@ -71,7 +77,7 @@ cd oled-protection/Eyelid
 ./build.sh
 ```
 
-This produces `Eyelid.app` in that directory, ad-hoc signed and ready to run.
+This produces `Eyelid.app` in that directory, ready to run. Builds from source don't update themselves.
 
 ## Development
 

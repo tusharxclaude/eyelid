@@ -26,5 +26,11 @@
     <true/>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
+    <!-- build.sh drops these two unless it signs for release. The key is
+         empty until scripts/setup-release-signing.sh has been run. -->
+    <key>SUFeedURL</key>
+    <string>https://github.com/tusharxclaude/eyelid/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string></string>
 </dict>
 </plist>
