@@ -2,16 +2,26 @@
 
 # Eyelid
 
-A macOS menu bar app that protects an OLED display from burn-in by blacking it out when idle — without interrupting an active meeting.
+Your Mac stays awake. Your OLED gets to close its eyes.
+
+Eyelid is a macOS menu bar app that protects an OLED display from burn-in by blacking it out when you step away.
 
 [![CI](https://github.com/tusharxclaude/oled-protection/actions/workflows/ci.yml/badge.svg)](https://github.com/tusharxclaude/oled-protection/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <img src="docs/images/menu.png" alt="Eyelid menu bar panel, showing the time until blackout, a pause button, a switch for each display, and buttons to preview or start a blackout" width="280">
 
-## Why
+## The story
 
-OLED panels can develop permanent burn-in from static content left on screen too long. Built-in screen savers and system idle timers don't distinguish "idle" from "faked activity" (e.g. cursor-jiggler apps used to keep a video call alive), and a naive idle timeout would black out the screen mid-meeting. Eyelid solves both problems: it filters out synthetic input so only real hardware activity resets the idle clock, and it recognizes when a meeting's mic is active so blackout never interrupts a call.
+We are in the era of long-running agents. You give one a task, walk away, and it works for hours. The last thing you want is for your Mac to fall asleep halfway through.
+
+So you install an app like Amphetamine. The Mac stays awake and the agent keeps going. But now the screen never rests either. Your screen saver does not start, because as far as macOS can tell, someone is still there. The same terminal, menu bar and Dock sit in the same place all night.
+
+On an OLED display, that is how burn-in happens.
+
+Eyelid comes to the rescue. When you step away, it turns your OLED fully black, so its pixels are off. It does not put your Mac to sleep, so with Amphetamine running, your agents, downloads and builds carry on. Touch the mouse or a key and everything is back at once.
+
+It works alongside Amphetamine because it only counts real mouse and keyboard input, not the fake movement that keep-awake apps create. It also knows when to stay out of the way: it will not black out the screen while your mic is in use on a call, or while you are watching a video.
 
 ## Features
 
