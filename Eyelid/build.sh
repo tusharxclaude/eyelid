@@ -11,10 +11,14 @@ if [ "${SDK%%.*}" -lt 26 ]; then
     echo "Building Eyelid needs Xcode 26 or later (found the macOS $SDK SDK)." >&2
     exit 1
 fi
-BUILD=(swift build -c release --arch arm64 --arch x86_64
-    -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_OS" -Xlinker "$SDK")
+BUILD=(swift build -c release --arch arm64 --arch x86_64)
 "${BUILD[@]}"
-BINARY="$("${BUILD[@]}" --show-bin-path)/Eyelid"
+# Stamped afterwards rather than with linker flags, which Xcode versions
+# disagree on how to pass. This breaks the linker's signature; codesign below
+# replaces it.
+BINARY=.build/Eyelid-stamped
+vtool -set-build-version macos "$MIN_OS" "$SDK" -replace \
+    -output "$BINARY" "$("${BUILD[@]}" --show-bin-path)/Eyelid"
 
 for arch in arm64 x86_64; do
     if ! vtool -arch "$arch" -show-build "$BINARY" | grep -q "sdk $SDK"; then
@@ -27,6 +31,7 @@ APP=Eyelid.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARY" "$APP/Contents/MacOS/Eyelid"
+chmod +x "$APP/Contents/MacOS/Eyelid"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # Writes Assets.car with the layered icon, its flattened sizes for macOS 13 to
 # 15, and AppIcon.icns. Full paths, because actool runs in a background

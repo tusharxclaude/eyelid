@@ -10,7 +10,7 @@ On macOS 26 and later the panel, the settings sidebar and the buttons, menus and
 
 ## Consequences
 
-- The binary must record the macOS 26 SDK or later. macOS picks an app's look from that number, and SwiftPM in Swift 6.4 records the deployment target (13.0) instead, so `build.sh` passes the real version to the linker and fails if it is missing. Builds need Xcode 26.
+- The binary must record the macOS 26 SDK or later. macOS picks an app's look from that number, and SwiftPM in Swift 6.4 records the deployment target (13.0) instead, so `build.sh` writes the real version into the binary with `vtool` and fails if it is missing. Builds need Xcode 26.
 - The panel puts a 60% dark tint over the popover's glass. Without it the amber and secondary text disappear over bright or warm wallpapers.
 - System controls put white labels on the tint, so filled controls use the darker `Theme.accentFill` rather than `Theme.accent`.
 - `backgroundExtensionEffect` is not used behind the sidebar: it mirrors the backdrop's gradients and leaves visible seams.
