@@ -189,6 +189,7 @@ struct StatusRing: View {
         case .blackedOut: return "moon.fill"
         case .paused: return "pause.fill"
         case .exempt: return "mic.fill"
+        case .exemptByApp: return "play.rectangle.fill"
         case .noDisplay: return "exclamationmark.triangle"
         }
     }

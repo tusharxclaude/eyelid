@@ -45,11 +45,17 @@ struct SettingsRootView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Eyelid")
-                .font(.title3.weight(.bold))
-                .foregroundColor(Theme.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 14)
+            HStack(spacing: 8) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
+                Text("Eyelid")
+                    .font(.title3.weight(.bold))
+                    .foregroundColor(Theme.textPrimary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 14)
             ForEach(SettingsPage.allCases) { item in
                 SidebarRow(page: item, isSelected: router.page == item) { router.page = item }
             }

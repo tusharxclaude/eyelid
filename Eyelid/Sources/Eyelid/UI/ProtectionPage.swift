@@ -29,7 +29,9 @@ struct ProtectionPage: View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 SwitchRow(title: "Dim areas that don't change", isOn: model.preferences.dimStaticAreas) {
-                    model.change(\.dimStaticAreas, to: !model.preferences.dimStaticAreas)
+                    let turningOn = !model.preferences.dimStaticAreas
+                    model.change(\.dimStaticAreas, to: turningOn)
+                    if turningOn && !model.hasScreenRecording { model.requestScreenRecording() }
                 }
                 caption("Bright areas that stay the same ease down, and return when they change or the pointer comes near.")
 

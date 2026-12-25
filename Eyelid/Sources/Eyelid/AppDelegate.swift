@@ -12,6 +12,13 @@ enum Exemption: Equatable {
         case .app(let name): return "Exempt — \(name) keeps the display on"
         }
     }
+
+    var statusKind: ProtectionStatus.Kind {
+        switch self {
+        case .microphone: return .exempt
+        case .app: return .exemptByApp
+        }
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -139,10 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.setActivationPolicy(.accessory)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        // A template image, so the system tints it for light/dark menu bars.
-        let icon = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "Eyelid")
-        icon?.isTemplate = true
-        item.button?.image = icon
+        item.button?.image = MenuBarIcon.make()
         item.button?.imagePosition = .imageLeading
         item.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         item.button?.target = self
@@ -168,8 +172,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
 
+        NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(openSettingsFromMenu))
+
         NotificationCenter.default.addObserver(
-            self, selector: #selector(refreshModel),
+            self, selector: #selector(screensChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
 
@@ -180,6 +186,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+
+        // The stored choice, not the connected screens: an unplugged monitor
+        // must not open the window at every login.
+        if DisplayPrefs.selectedDisplayIDs().isEmpty {
+            settingsWindow.show(.general)
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settingsWindow.show(.general)
+        return false
+    }
+
+    @objc private func openSettingsFromMenu() {
+        settingsWindow.show(.general)
+    }
+
+    /// Overlays keep the frames of the screens they were made on, so they are
+    /// rebuilt when a display is attached, detached or rearranged. The
+    /// notification also comes for lesser changes, such as the Dock moving,
+    /// which must not uncover the screen.
+    @objc func screensChanged() {
+        refreshModel()
+        previewTimer?.invalidate()
+        preview.hide()
+        if manualBlackout != nil {
+            // While still animating, the timer in `blackOutNow` finishes the job.
+            if blackout.isBlackedOut, !blackout.covers(selectedOrMainScreens()) {
+                blackout.hide()
+                blackout.show(on: selectedOrMainScreens(), showClock: preferences.showClock)
+            }
+            updateStatus()
+        } else {
+            let screens = selectedScreensProvider()
+            if !warning.covers(screens) { warning.hide() }
+            if !blackout.covers(screens) { blackout.hide() }
+            tick()
+        }
     }
 
     /// Screen Recording may have been granted in System Settings meanwhile.
@@ -230,6 +274,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         let selectedScreens = selectedScreensProvider()
         guard !selectedScreens.isEmpty else {
+            if manualBlackout == nil {
+                warning.hide()
+                if blackout.isBlackedOut { endBlackout() }
+            }
             updateStatus()
             return
         }
@@ -254,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         switch phase {
         case .none:
-            warning.hide()
+            warning.cancel()
             if blackout.isBlackedOut { endBlackout() }
         case .warning(let remaining):
             if blackout.isBlackedOut { endBlackout() }
@@ -307,8 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func blackOutNow() {
         guard manualBlackout == nil, !blackout.isBlackedOut else { return }
-        let selected = selectedScreensProvider()
-        let screens = selected.isEmpty ? [NSScreen.main].compactMap { $0 } : selected
+        let screens = selectedOrMainScreens()
         guard !screens.isEmpty else { return }
 
         previewTimer?.invalidate()
@@ -320,12 +367,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         warning.show(on: screens, lead: lead, style: .off, animation: animation)
         let timer = Timer(timeInterval: lead, repeats: false) { [weak self] _ in
             guard let self, self.manualBlackout != nil else { return }
-            self.blackout.show(on: screens, showClock: self.preferences.showClock)
+            // Looked up again: the displays may have changed during the animation.
+            self.blackout.show(on: self.selectedOrMainScreens(), showClock: self.preferences.showClock)
             self.warning.hide()
             self.updateStatus()
         }
         RunLoop.main.add(timer, forMode: .common)
         manualBlackout = (now().addingTimeInterval(Self.manualInputGrace), timer)
+    }
+
+    /// Where "Black out now" and previews go: the selected displays, or else
+    /// the main one.
+    private func selectedOrMainScreens() -> [NSScreen] {
+        let selected = selectedScreensProvider()
+        return selected.isEmpty ? [NSScreen.main].compactMap { $0 } : selected
     }
 
     private func endManualBlackout() {
@@ -339,7 +394,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let status = protectionStatus(exemption: exemption)
         if model.statusModel.status != status { model.statusModel.status = status }
         let isCountingDown = status.kind == .watching || status.kind == .warning
-        updateStatusItem(untilBlackout: isCountingDown ? idleThreshold - idleClock.idleInterval : nil)
+        updateStatusItem(
+            headline: status.headline,
+            untilBlackout: isCountingDown ? idleThreshold - idleClock.idleInterval : nil
+        )
 
         let screens = selectedScreensProvider()
         menuBarCover.update(style: isPaused ? .off : preferences.menuBarCover, screens: screens)
@@ -349,10 +407,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         )
     }
 
-    /// Paused: greyed-out icon with the time until protection resumes.
-    /// Otherwise the plain icon, plus "0:42" in the last minute before
-    /// blackout.
-    private func updateStatusItem(untilBlackout: TimeInterval?) {
+    /// Paused: greyed-out icon with the time until protection resumes. With no
+    /// display selected the icon is greyed out too. Otherwise the plain icon,
+    /// plus "0:42" in the last minute before blackout.
+    private func updateStatusItem(headline: String, untilBlackout: TimeInterval?) {
         var title = ""
         if isPaused {
             if let pauseExpiresAt {
@@ -365,9 +423,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             statusTitle = title
             statusItem?.button?.title = title
         }
-        isStatusDimmed = isPaused
-        if let button = statusItem?.button, button.appearsDisabled != isPaused {
-            button.appearsDisabled = isPaused
+        let isDimmed = isPaused || selectedScreensProvider().isEmpty
+        isStatusDimmed = isDimmed
+        guard let button = statusItem?.button else { return }
+        if button.appearsDisabled != isDimmed {
+            button.appearsDisabled = isDimmed
+        }
+        let label = "Eyelid: \(headline)"
+        if button.toolTip != label {
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
         }
     }
 
@@ -394,7 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return ProtectionStatus(kind: .noDisplay, headline: "No OLED display selected", fractionLeft: nil)
         }
         if let exemption {
-            return ProtectionStatus(kind: .exempt, headline: exemption.headline, fractionLeft: nil)
+            return ProtectionStatus(kind: exemption.statusKind, headline: exemption.headline, fractionLeft: nil)
         }
         let left = idleThreshold - idleClock.idleInterval
         return ProtectionStatus(
@@ -415,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             guard now() >= manualBlackout.acceptsInputFrom else { return }
             endManualBlackout()
         }
-        warning.hide()
+        warning.cancel()
         if blackout.isBlackedOut { endBlackout() }
     }
 
@@ -438,6 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             + "then relaunch Eyelid."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
         if response == .alertFirstButtonReturn,
             let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
@@ -474,10 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         model.quit = { NSApp.terminate(nil) }
     }
 
-    /// Also run on `NSApplication.didChangeScreenParametersNotification`
-    /// (see `applicationDidFinishLaunching`) so a display attached/detached
-    /// after launch shows up without a relaunch.
-    @objc private func refreshModel() {
+    private func refreshModel() {
         model.displays = NSScreen.screens.compactMap { screen in
             guard let id = screen.displayID else { return nil }
             let size = screen.frame.size
@@ -508,9 +571,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func updateHotKey() {
         guard preferences.blackoutShortcutEnabled else {
             hotKey.unregister()
+            model.isShortcutUnavailable = false
             return
         }
-        if !hotKey.register() {
+        model.isShortcutUnavailable = !hotKey.register()
+        if model.isShortcutUnavailable {
             NSLog("[Eyelid] could not register the blackout shortcut")
         }
     }
@@ -556,8 +621,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func showPreview(style: WarningStyle, animation: BlackoutAnimation) {
         previewTimer?.invalidate()
         preview.hide()
-        let selected = selectedScreensProvider()
-        let screens = selected.isEmpty ? [NSScreen.main].compactMap { $0 } : selected
+        let screens = selectedOrMainScreens()
         preview.show(on: screens, lead: Self.previewLead, style: style, animation: animation)
         let timer = Timer(timeInterval: Self.previewLead + 0.6, repeats: false) { [weak self] _ in
             self?.preview.hide()

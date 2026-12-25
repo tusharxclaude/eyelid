@@ -28,11 +28,14 @@ struct OverlayGeometry {
 
 /// The parts of an installed overlay that change while it runs.
 final class OverlayContent {
+    /// Set for `WarningStyle.notch`.
+    let notch: NotchCountdownLayer?
     private let label: CATextLayer?
     private let format: (Int) -> String
 
-    fileprivate init(label: CATextLayer?, format: @escaping (Int) -> String) {
+    fileprivate init(label: CATextLayer?, notch: NotchCountdownLayer?, format: @escaping (Int) -> String) {
         self.label = label
+        self.notch = notch
         self.format = format
     }
 
@@ -69,6 +72,7 @@ enum OverlayRenderer {
         defer { CATransaction.commit() }
 
         var label: CATextLayer?
+        var notch: NotchCountdownLayer?
         var format: (Int) -> String = { "\($0)" }
 
         if style.hasGlow {
@@ -77,7 +81,7 @@ enum OverlayRenderer {
         if style.hasBeam {
             // The loop visibly closes on top of a fade; any other
             // animation has to cover it to look right.
-            addBeam(to: root, lead: lead, aboveBlack: animation == .fade, scale: geometry.scale)
+            addBeam(to: root, lead: lead, aboveBlack: animation == .fade, geometry: geometry)
         }
         if style.hasCountdownPill {
             format = { "Screen off in \($0)s" }
@@ -85,13 +89,14 @@ enum OverlayRenderer {
             label = addPill(to: root, text: text, lead: lead, scale: geometry.scale)
         }
         if style == .notch {
-            let notch = NotchCountdownLayer(geometry: geometry, lead: lead, reduceMotion: reduceMotion)
-            root.addSublayer(notch)
-            label = notch.secondsLayer
+            let layer = NotchCountdownLayer(geometry: geometry, lead: lead, reduceMotion: reduceMotion)
+            root.addSublayer(layer)
+            label = layer.secondsLayer
+            notch = layer
         }
         BlackoutAnimator.add(animation, to: root, lead: lead, scale: geometry.scale, snapshot: snapshot)
 
-        let content = OverlayContent(label: label, format: format)
+        let content = OverlayContent(label: label, notch: notch, format: format)
         content.update(remaining: lead)
         return content
     }
@@ -170,27 +175,29 @@ enum OverlayRenderer {
     }
 
     /// A glowing line that traces the screen edge exactly once over the
-    /// lead, clockwise from top-center: when it closes the loop, the screen
+    /// lead, clockwise from top-center (or from one side of the camera
+    /// housing round to the other): when it closes the loop, the screen
     /// goes black. The sweep *is* the countdown, so it isn't affected by
     /// Reduce Motion (it's a progress indicator, not decoration).
-    private static func addBeam(to root: CALayer, lead: TimeInterval, aboveBlack: Bool, scale: CGFloat) {
+    private static func addBeam(to root: CALayer, lead: TimeInterval, aboveBlack: Bool, geometry: OverlayGeometry) {
         let inset: CGFloat = 6
         let r = root.bounds.insetBy(dx: inset, dy: inset)
         // Layer coordinates are bottom-left origin, so maxY is the top edge.
+        let gap = geometry.housing.height > 0 ? geometry.housing.width / 2 + inset : 0
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: r.midX, y: r.maxY))
+        path.move(to: CGPoint(x: r.midX + gap, y: r.maxY))
         path.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
         path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
         path.addLine(to: CGPoint(x: r.minX, y: r.minY))
         path.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        path.closeSubpath()
+        path.addLine(to: CGPoint(x: r.midX - gap, y: r.maxY))
 
         // A wide, faint stroke under a thin, bright one reads as a soft
         // glow without a per-frame shadow over the whole screen.
         for (width, alpha) in [(CGFloat(18), CGFloat(0.3)), (CGFloat(4), CGFloat(0.95))] {
             let line = CAShapeLayer()
             line.frame = root.bounds
-            line.contentsScale = scale
+            line.contentsScale = geometry.scale
             line.path = path
             line.fillColor = nil
             line.strokeColor = amber.withAlphaComponent(alpha).cgColor

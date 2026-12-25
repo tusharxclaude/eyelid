@@ -15,6 +15,14 @@ final class NotchCountdownLayer: CALayer {
     private static let bottomRadius: CGFloat = 22
     /// Transparent room around the shape for the spring's overshoot.
     private static let overshoot: CGFloat = 40
+    /// How far the shape reaches past the top of the screen, which keeps its
+    /// outline off the edge.
+    private static let bleed: CGFloat = 2
+    private static let retractDuration: TimeInterval = 0.36
+
+    private let shape = CAShapeLayer()
+    private let content = CALayer()
+    private var collapsedPath: CGPath?
 
     /// Size of the camera housing; zero height on displays without one.
     static func housingSize(topInset: CGFloat, screenWidth: CGFloat, leftWidth: CGFloat?, rightWidth: CGFloat?) -> CGSize {
@@ -38,22 +46,29 @@ final class NotchCountdownLayer: CALayer {
         )
 
         let expanded = CGRect(x: Self.overshoot, y: Self.overshoot, width: size.width, height: size.height)
-        // At least as tall as the corners need, so the path stays valid.
-        let collapsedHeight = max(housing.height, 1)
-        let collapsed = CGRect(
-            x: bounds.midX - housing.width / 2, y: bounds.maxY - collapsedHeight,
-            width: housing.width, height: collapsedHeight
+        let collapsed = Self.collapsedRect(housing: housing, in: bounds)
+        let collapsedPath = Self.notchPath(
+            in: collapsed, topRadius: 0, bottomRadius: min(10, (collapsed.height - Self.bleed) / 3)
         )
+        self.collapsedPath = collapsedPath
 
-        let shape = CAShapeLayer()
         shape.frame = bounds
         shape.contentsScale = geometry.scale
         shape.fillColor = NSColor.black.cgColor
-        shape.path = Self.notchPath(in: expanded, topRadius: Self.topRadius, bottomRadius: Self.bottomRadius)
+        // Black on a dark wallpaper would otherwise have no edge.
+        shape.strokeColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        shape.lineWidth = 1
+        shape.shadowColor = NSColor.black.cgColor
+        shape.shadowOpacity = 0.5
+        shape.shadowRadius = 10
+        shape.shadowOffset = CGSize(width: 0, height: -2)
+        shape.path = Self.notchPath(
+            in: CGRect(x: expanded.minX, y: expanded.minY, width: expanded.width, height: expanded.height + Self.bleed),
+            topRadius: Self.topRadius, bottomRadius: Self.bottomRadius
+        )
         shape.zPosition = -1
         addSublayer(shape)
 
-        let content = CALayer()
         content.frame = CGRect(x: expanded.minX, y: expanded.minY, width: expanded.width, height: Self.contentHeight)
         addSublayer(content)
         addRing(to: content, lead: lead, scale: geometry.scale)
@@ -63,15 +78,67 @@ final class NotchCountdownLayer: CALayer {
             fadeIn(self, delay: 0)
         } else {
             let grow = CASpringAnimation(keyPath: "path")
-            grow.fromValue = Self.notchPath(in: collapsed, topRadius: 0, bottomRadius: collapsedHeight / 4)
+            grow.fromValue = collapsedPath
             grow.toValue = shape.path
             grow.mass = 1
             grow.stiffness = 170
             grow.damping = 17
             grow.duration = grow.settlingDuration
-            shape.add(grow, forKey: "grow")
+            shape.add(grow, forKey: "path")
+            // The edge shows only once the shape has left the housing.
+            animateEdge(from: 0, to: 1, duration: 0.3)
             fadeIn(content, delay: 0.2)
         }
+    }
+
+    /// Where the notch starts and ends: tucked just inside the camera
+    /// housing, whose rounded corners would show an exact copy, or a sliver
+    /// at the top edge where there is no housing.
+    static func collapsedRect(housing: CGSize, in bounds: CGRect) -> CGRect {
+        let width = housing.width - 2
+        let height = max(housing.height - 1, 1)
+        return CGRect(x: bounds.midX - width / 2, y: bounds.maxY - height, width: width, height: height + bleed)
+    }
+
+    /// Folds back into the top edge, and calls `completion` when gone.
+    func retract(completion: @escaping () -> Void) {
+        guard let collapsedPath else { return completion() }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock(completion)
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = content.presentation()?.opacity ?? content.opacity
+        fade.toValue = 0
+        fade.duration = 0.12
+        content.opacity = 0
+        content.add(fade, forKey: "fadeIn")
+
+        let fold = CABasicAnimation(keyPath: "path")
+        fold.fromValue = shape.presentation()?.path ?? shape.path
+        fold.toValue = collapsedPath
+        fold.duration = Self.retractDuration
+        fold.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.1, 1)
+        shape.path = collapsedPath
+        shape.add(fold, forKey: "path")
+
+        animateEdge(from: 1, to: 0, duration: Self.retractDuration)
+        shape.strokeColor = NSColor.clear.cgColor
+        shape.shadowOpacity = 0
+        CATransaction.commit()
+    }
+
+    private func animateEdge(from: CGFloat, to: CGFloat, duration: TimeInterval) {
+        let stroke = CABasicAnimation(keyPath: "strokeColor")
+        stroke.fromValue = NSColor.white.withAlphaComponent(0.16 * from).cgColor
+        stroke.toValue = NSColor.white.withAlphaComponent(0.16 * to).cgColor
+        stroke.duration = duration
+        shape.add(stroke, forKey: "edge")
+        let shadow = CABasicAnimation(keyPath: "shadowOpacity")
+        shadow.fromValue = 0.5 * from
+        shadow.toValue = 0.5 * to
+        shadow.duration = duration
+        shape.add(shadow, forKey: "shadow")
     }
 
     /// Core Animation makes presentation copies through this.

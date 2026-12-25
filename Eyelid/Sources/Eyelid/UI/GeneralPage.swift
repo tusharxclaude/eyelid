@@ -46,6 +46,11 @@ struct GeneralPage: View {
                     ) {
                         model.change(\.blackoutShortcutEnabled, to: !model.preferences.blackoutShortcutEnabled)
                     }
+                    if model.isShortcutUnavailable {
+                        Text("Another app is using this shortcut.")
+                            .font(.callout)
+                            .foregroundColor(Theme.textTertiary)
+                    }
                     SwitchRow(title: "Show a drifting clock while blacked out", isOn: model.preferences.showClock) {
                         model.change(\.showClock, to: !model.preferences.showClock)
                     }

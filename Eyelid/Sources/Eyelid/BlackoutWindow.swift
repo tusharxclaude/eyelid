@@ -32,6 +32,9 @@ final class BlackoutWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    /// AppKit may otherwise move a window down to clear the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {  // kVK_Escape
             onEscape?()

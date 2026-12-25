@@ -65,7 +65,8 @@ final class AppDelegateTests: XCTestCase {
         screens: [NSScreen],
         idleClock: IdleClock? = nil,
         warning: WarningController = WarningController(),
-        keepAwakeApps: @escaping () -> [AppItem] = { [] }
+        keepAwakeApps: @escaping () -> [AppItem] = { [] },
+        screensProvider: (() -> [NSScreen])? = nil
     ) -> AppDelegate {
         AppDelegate(
             idleClock: idleClock ?? IdleClock(now: clock.now),
@@ -73,7 +74,7 @@ final class AppDelegateTests: XCTestCase {
             warning: warning,
             micActiveProvider: micActive,
             keepAwakeAppsProvider: keepAwakeApps,
-            selectedScreensProvider: { screens },
+            selectedScreensProvider: screensProvider ?? { screens },
             preferences: Preferences(),
             stats: BlackoutStats(defaults: statsDefaults),
             now: clock.now,
@@ -409,8 +410,84 @@ final class AppDelegateTests: XCTestCase {
 
         clock.advance(by: 29 * 60)
         delegate.tick()
-        XCTAssertFalse(delegate.isStatusDimmed)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: pausedKey))
+        XCTAssertTrue(delegate.isStatusDimmed, "still greyed out: no display is selected")
         XCTAssertEqual(delegate.statusTitle, "")
+    }
+
+    func testIconIsDimmedWhileNoDisplayIsSelected() throws {
+        var screens: [NSScreen] = []
+        let delegate = makeDelegate(
+            clock: TestClock(), micActive: { false }, screens: [], screensProvider: { screens }
+        )
+
+        delegate.tick()
+        XCTAssertTrue(delegate.isStatusDimmed)
+
+        screens = try requireScreens()
+        delegate.tick()
+        XCTAssertFalse(delegate.isStatusDimmed)
+    }
+
+    // MARK: - Display changes
+
+    func testDeselectingEveryDisplayEndsWarningAndBlackout() throws {
+        let all = try requireScreens()
+        for idle in [55.0, 60.0] {
+            var screens = all
+            let clock = TestClock()
+            UserDefaults.standard.set(TimeInterval(60), forKey: thresholdKey)
+            let warning = WarningController()
+            defer { warning.hide() }
+            let delegate = makeDelegate(
+                clock: clock, micActive: { false }, screens: all, warning: warning,
+                screensProvider: { screens }
+            )
+            clock.advance(by: idle)
+            delegate.tick()
+            XCTAssertTrue(delegate.isWarning || delegate.isBlackedOut)
+
+            screens = []
+            delegate.tick()
+            XCTAssertFalse(delegate.isWarning)
+            XCTAssertFalse(delegate.isBlackedOut)
+        }
+    }
+
+    func testScreenChangeRebuildsBlackoutWithoutResettingIdleTime() throws {
+        let all = try requireScreens()
+        var screens = all
+        let clock = TestClock()
+        UserDefaults.standard.set(TimeInterval(5), forKey: thresholdKey)
+        let delegate = makeDelegate(
+            clock: clock, micActive: { false }, screens: all, screensProvider: { screens }
+        )
+        clock.advance(by: 5)
+        delegate.tick()
+        XCTAssertTrue(delegate.isBlackedOut)
+
+        delegate.screensChanged()
+        XCTAssertTrue(delegate.isBlackedOut)
+
+        screens = []
+        delegate.screensChanged()
+        XCTAssertFalse(delegate.isBlackedOut)
+    }
+
+    func testScreenChangeKeepsManualBlackoutUp() throws {
+        let screens = try requireScreens()
+        UserDefaults.standard.set(BlackoutAnimation.none.rawValue, forKey: animationKey)
+        let delegate = makeDelegate(clock: TestClock(), micActive: { false }, screens: screens)
+
+        delegate.blackOutNow()
+        let shown = expectation(description: "blackout shown")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { shown.fulfill() }
+        wait(for: [shown], timeout: 2)
+
+        delegate.screensChanged()
+        XCTAssertTrue(delegate.isBlackedOut)
+
+        delegate.pause(for: Preferences().pauseLength)  // takes the overlay down
     }
 
     // MARK: - Status headline
@@ -428,6 +505,14 @@ final class AppDelegateTests: XCTestCase {
         let delegate = makeDelegate(clock: TestClock(), micActive: { true }, screens: screens)
 
         XCTAssertEqual(delegate.protectionStatus(exemption: .microphone).headline, "Exempt — mic active")
+    }
+
+    func testStatusKindTellsMicAndAppExemptionsApart() throws {
+        let screens = try requireScreens()
+        let delegate = makeDelegate(clock: TestClock(), micActive: { false }, screens: screens)
+
+        XCTAssertEqual(delegate.protectionStatus(exemption: .microphone).kind, .exempt)
+        XCTAssertEqual(delegate.protectionStatus(exemption: .app("Safari")).kind, .exemptByApp)
     }
 
     func testStatusHeadlineShowsBlackoutCountdown() throws {

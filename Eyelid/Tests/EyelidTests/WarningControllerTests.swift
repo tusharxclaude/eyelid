@@ -180,6 +180,21 @@ final class WarningControllerTests: XCTestCase {
         XCTAssertEqual(BlackoutAnimation.resolve(stored: "crt", storedStyle: "beam"), .crt)
     }
 
+    // MARK: - Cancel
+
+    func testCancelledNotchIsNoLongerShowingAndCanBeShownAgain() throws {
+        let screens = try requireScreens()
+        let controller = WarningController()
+        defer { controller.hide() }
+
+        controller.show(on: screens, lead: 10, style: .notch, animation: .crt)
+        controller.cancel()
+        XCTAssertFalse(controller.isShowing)
+
+        controller.show(on: screens, lead: 10, style: .notch, animation: .crt)
+        XCTAssertEqual(controller.windowCount, screens.count)
+    }
+
     // MARK: - Notch geometry
 
     func testNotchGrowsOutOfCameraHousing() {
@@ -188,6 +203,15 @@ final class WarningControllerTests: XCTestCase {
         XCTAssertEqual(
             NotchCountdownLayer.expandedSize(housing: housing).height, 32 + NotchCountdownLayer.contentHeight
         )
+    }
+
+    func testCollapsedNotchHidesBehindTheHousing() {
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 200)
+        let rect = NotchCountdownLayer.collapsedRect(housing: CGSize(width: 200, height: 32), in: bounds)
+        XCTAssertEqual(rect.minX, 101)
+        XCTAssertEqual(rect.maxX, 299)
+        XCTAssertEqual(rect.minY, 169)
+        XCTAssertGreaterThan(rect.maxY, bounds.maxY)
     }
 
     func testNotchOnDisplayWithoutHousingHasNoInset() {

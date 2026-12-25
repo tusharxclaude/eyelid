@@ -18,7 +18,7 @@ OLED panels can develop permanent burn-in from static content left on screen too
 - **Idle blackout** — after a configurable idle threshold, blacks out your selected OLED display(s) with true black (zero photon emission), dismissed instantly by any real keyboard/mouse input or the Escape key.
 - **Pre-blackout warning** — for the last 10 seconds, a notch drops from the top of each selected display with a countdown ring. Any real input cancels it. Prefer something else? Pick Edge Glow, Countdown Beam, or Off in the gallery.
 - **Blackout animations** — the picture goes out like an old CRT television (or Iris Close, Pixel Dissolve, Melt, Venetian Blinds, Warp Out, Fade to Black, None). CRT Squeeze squeezes the real picture, and needs Screen Recording; without it, it plays the plain CRT animation. Pick one in **Settings → Animations**, a gallery where each plays as a live miniature and can be tried full screen. Reduce Motion always gets the plain fade.
-- **Meeting exemption** — suppresses blackout while your default input device is actively captured (a proxy for "in a call"), so it won't fire mid-meeting even if you're not typing.
+- **Meeting exemption** — suppresses blackout while any input device is actively captured (a proxy for "in a call"), so it won't fire mid-meeting even if you're not typing.
 - **Video exemption** — suppresses blackout while an app keeps the display awake for video or slides (public IOKit power assertions). Keep-awake utilities such as Amphetamine are ignored by default, and you can ignore other apps. When an exemption ends, the idle clock starts fresh.
 - **Menu bar cover** — optionally covers the menu bar on your selected displays, black or dimmed. It lifts while the pointer is over it. Off by default.
 - **Static area dimming** — off by default. Bright areas that stay unchanged for 2, 5 or 10 minutes darken by 20, 35 or 50%, and return when they change or the pointer comes near. Excluded apps are never dimmed. It needs Screen Recording; frames are compared in memory and never saved or sent. macOS may show its screen-recording indicator while it is on.
@@ -35,9 +35,14 @@ See [SPEC.md](SPEC.md) for the full design spec (including cut/future ideas) and
 
 Download the latest build from [Releases](https://github.com/tusharxclaude/oled-protection/releases), unzip, and move `Eyelid.app` to `/Applications`.
 
-The app is ad-hoc signed (not notarized), so macOS Gatekeeper will block the first launch — right-click the app and choose **Open** to bypass this once.
+The app is ad-hoc signed (not notarized), so macOS Gatekeeper will block the first launch. Allow it once:
+
+- **macOS 15 or later:** try to open the app, dismiss the warning, then click **Open Anyway** in **System Settings → Privacy & Security**.
+- **macOS 13 and 14:** right-click the app and choose **Open**.
 
 On first launch, Eyelid needs **Input Monitoring** permission to detect real keyboard/mouse activity (this is what lets it tell your actual input apart from a synthetic cursor-jiggler). Grant it in **System Settings → Privacy & Security → Input Monitoring**, then relaunch.
+
+No display is protected until you choose one, so Eyelid opens Settings at launch until you have.
 
 ### Upgrading from OLED Guard
 

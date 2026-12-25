@@ -54,6 +54,9 @@ final class WarningWindow: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// AppKit may otherwise move a window down to clear the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Shows the countdown (`WarningStyle`) and then the switch-off animation
@@ -66,6 +69,11 @@ final class WarningController {
     /// Faster than the app's one-second poll, whose drift against the
     /// deadline would make the visible countdown skip or repeat numbers.
     private var countdownTimer: Timer?
+    /// Windows whose notch is folding away after a cancel. No longer part of
+    /// the warning.
+    private var retracting: [WarningWindow] = []
+    /// When the blackout animation starts to cover the screen.
+    private var animationStart: CFTimeInterval = 0
     /// Snapshot work still to happen for `crtSqueeze`.
     private var snapshotTimers: [Timer] = []
     /// Changes on `hide`, so that a late snapshot is dropped.
@@ -77,13 +85,19 @@ final class WarningController {
 
     var isShowing: Bool { !windows.isEmpty }
     var windowCount: Int { windows.count }
+
+    func covers(_ screens: [NSScreen]) -> Bool {
+        windows.map(\.frame) == screens.map(\.frame)
+    }
     var isAnyWindowKey: Bool { windows.contains { $0.isKeyWindow } }
 
     /// `lead` is the number of seconds until blackout when the warning
     /// starts. No-op if already showing or there is nothing to show.
     func show(on screens: [NSScreen], lead: TimeInterval, style: WarningStyle, animation: BlackoutAnimation) {
         guard windows.isEmpty, style != .off || animation != .none else { return }
+        endRetraction()
         let lead = max(lead, 0.1)
+        animationStart = CACurrentMediaTime() + lead - animation.duration
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // Without permission the animation is installed now and draws `crt`.
         let wantsSnapshot =
@@ -176,6 +190,36 @@ final class WarningController {
 
     static func displayedSeconds(remaining: TimeInterval) -> Int {
         max(0, Int(remaining.rounded(.up)))
+    }
+
+    /// For a cancelled warning: the notch folds back into the top edge.
+    /// Anything that covers or tints the screen still goes at once.
+    func cancel() {
+        let isFoldable = CACurrentMediaTime() < animationStart
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let folding = isFoldable ? Array(zip(windows, contents)).filter { $0.1.notch != nil } : []
+        for (window, content) in folding {
+            guard let notch = content.notch else { continue }
+            windows.removeAll { $0 === window }
+            retracting.append(window)
+            // Removing a layer would otherwise fade it out.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for layer in notch.superlayer?.sublayers ?? [] where layer !== notch {
+                layer.removeFromSuperlayer()
+            }
+            CATransaction.commit()
+            notch.retract { [weak self, weak window] in
+                window?.orderOut(nil)
+                self?.retracting.removeAll { $0 === window }
+            }
+        }
+        hide()
+    }
+
+    private func endRetraction() {
+        retracting.forEach { $0.orderOut(nil) }
+        retracting.removeAll()
     }
 
     /// Instant: removes all windows with no fade-out.

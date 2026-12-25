@@ -16,6 +16,10 @@ final class BlackoutController {
 
     var isBlackedOut: Bool { !overlayWindows.isEmpty }
     var windowCount: Int { overlayWindows.count }
+    func covers(_ screens: [NSScreen]) -> Bool {
+        overlayWindows.map(\.frame) == screens.map(\.frame)
+    }
+
     var clockCount: Int { clockLayers.count }
     var isAnyWindowKey: Bool { overlayWindows.contains { $0.isKeyWindow } }
 

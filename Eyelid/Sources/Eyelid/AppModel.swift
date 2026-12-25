@@ -2,7 +2,7 @@ import Foundation
 
 /// What the app is doing right now, for the panel and the settings window.
 struct ProtectionStatus: Equatable {
-    enum Kind { case watching, warning, blackedOut, paused, exempt, noDisplay }
+    enum Kind { case watching, warning, blackedOut, paused, exempt, exemptByApp, noDisplay }
 
     var kind: Kind
     /// "Blackout in 3:12", "Paused — resumes in 29:12", ...
@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published var animation: BlackoutAnimation = .crt
     @Published var isPaused = false
     @Published var launchAtLogin = false
+    /// The shortcut is on but macOS refused to register it.
+    @Published var isShortcutUnavailable = false
     @Published var preferences = Preferences()
     /// Whether macOS has granted Screen Recording.
     @Published var hasScreenRecording = false
