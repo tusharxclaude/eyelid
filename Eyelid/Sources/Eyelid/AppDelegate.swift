@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let menuBarCover = MenuBarCoverController()
     private let staticDimmer = StaticAreaDimmer()
     private let hotKey = GlobalHotKey()
+    private let updates = UpdateController()
     private let stats: BlackoutStats
     private var preferences: Preferences
     /// nil until the first tick has looked.
@@ -186,6 +187,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+
+        updates.onChange = { [weak self] in self?.refreshUpdates() }
+        updates.start()
+        refreshUpdates()
 
         // The stored choice, not the connected screens: an unplugged monitor
         // must not open the window at every login.
@@ -537,6 +542,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         model.preview = { [weak self] in self?.showPreview(style: $0, animation: $1) }
         model.openSettings = { [weak self] in self?.settingsWindow.show($0) }
+        model.checkForUpdates = { [weak self] in self?.updates.check() }
+        model.toggleUpdateChecks = { [weak self] in
+            guard let self else { return }
+            self.updates.checksAutomatically.toggle()
+            self.refreshUpdates()
+        }
         model.quit = { NSApp.terminate(nil) }
     }
 
@@ -558,6 +569,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         model.preferences = preferences
         model.hasScreenRecording = ScreenCapture.isAllowed
         refreshStats()
+    }
+
+    private func refreshUpdates() {
+        model.canUpdate = updates.isAvailable
+        model.checksForUpdates = updates.checksAutomatically
+        model.pendingUpdate = updates.pendingVersion
+        statusItem?.button?.image = MenuBarIcon.make(hasUpdate: updates.pendingVersion != nil)
     }
 
     private func setPreferences(_ new: Preferences) {

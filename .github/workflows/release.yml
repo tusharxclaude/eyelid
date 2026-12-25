@@ -11,22 +11,77 @@ permissions:
 jobs:
   build-and-release:
     runs-on: macos-26
+    defaults:
+      run:
+        working-directory: Eyelid
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the version
+        run: |
+          VERSION="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but Info.plist says $VERSION."
+            exit 1
+          fi
+          # Sparkle compares CFBundleVersion, so a release that forgets to
+          # raise it would never be offered.
+          BUILD="$(plutil -extract CFBundleVersion raw Resources/Info.plist)"
+          FEED="$(plutil -extract SUFeedURL raw Resources/Info.plist)"
+          if curl -fsSL "$FEED" -o "$RUNNER_TEMP/previous.xml"; then
+            PREVIOUS="$(sed -n 's|.*<sparkle:version>\(.*\)</sparkle:version>.*|\1|p' "$RUNNER_TEMP/previous.xml" | head -1)"
+            if [ "$BUILD" -le "$PREVIOUS" ]; then
+              echo "::error::CFBundleVersion is $BUILD but the last release already had $PREVIOUS."
+              exit 1
+            fi
+          else
+            echo "::warning::No earlier appcast found. Expected only for the first release with updates."
+          fi
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app
 
+      - name: Import the signing certificate
+        env:
+          P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+
       - name: Build .app
-        working-directory: Eyelid
+        env:
+          EYELID_SIGN_IDENTITY: Eyelid Release Signing
         run: ./build.sh
 
-      - name: Zip .app
-        working-directory: Eyelid
-        run: ditto -c -k --sequesterRsrc --keepParent Eyelid.app Eyelid.zip
+      - name: Zip .app and write the appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          mkdir dist
+          ditto -c -k --sequesterRsrc --keepParent Eyelid.app dist/Eyelid.zip
+          echo "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
+            --link "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" \
+            dist
+          grep -q "sparkle:edSignature=" dist/appcast.xml
 
+      # Uploads to a draft and publishes it last, so the feed never points at
+      # a release without its files.
       - name: Create release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: Eyelid/Eyelid.zip
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Eyelid.zip dist/appcast.xml --verify-tag --generate-notes
+
+      - name: Remove the signing certificate
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

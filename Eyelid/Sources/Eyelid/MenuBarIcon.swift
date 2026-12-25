@@ -4,7 +4,8 @@ import AppKit
 /// proportions turn to mush at menu bar size. A template image, so macOS
 /// colours it for the menu bar and greys it out with `appearsDisabled`.
 enum MenuBarIcon {
-    static func make() -> NSImage {
+    /// With an update waiting, a dot sits above the lid.
+    static func make(hasUpdate: Bool = false) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             let path = NSBezierPath()
             path.lineWidth = 1.7
@@ -24,10 +25,14 @@ enum MenuBarIcon {
             }
             NSColor.black.setStroke()
             path.stroke()
+            if hasUpdate {
+                NSColor.black.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4.5, height: 4.5)).fill()
+            }
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Eyelid"
+        image.accessibilityDescription = hasUpdate ? "Eyelid, update available" : "Eyelid"
         return image
     }
 }

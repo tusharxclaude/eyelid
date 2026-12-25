@@ -4,6 +4,9 @@ import SwiftUI
 struct GeneralPage: View {
     @ObservedObject var model: AppModel
 
+    private static let version =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("General")
@@ -63,6 +66,25 @@ struct GeneralPage: View {
             SectionLabel("Screen Time Saved")
                 .padding(.top, 10)
             ScreenTimeCard(week: model.blackoutWeek, total: model.blackoutTotal)
+
+            if model.canUpdate {
+                SectionLabel("Updates")
+                    .padding(.top, 10)
+                Card {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SwitchRow(title: "Check for updates automatically", isOn: model.checksForUpdates) {
+                            model.toggleUpdateChecks()
+                        }
+                        HStack {
+                            Text("Eyelid \(Self.version)")
+                                .foregroundColor(Theme.textSecondary)
+                            Spacer()
+                            Button("Check Now") { model.checkForUpdates() }
+                                .themeButtonStyle()
+                        }
+                    }
+                }
+            }
         }
     }
 }

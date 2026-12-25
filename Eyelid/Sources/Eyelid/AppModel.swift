@@ -52,6 +52,11 @@ final class AppModel: ObservableObject {
     /// Seconds of blackout per day, oldest first, ending today: 7 entries.
     @Published var blackoutWeek: [DaySeconds] = []
     @Published var blackoutTotal: TimeInterval = 0
+    /// False in builds from source, which don't update themselves.
+    @Published var canUpdate = false
+    @Published var checksForUpdates = false
+    /// The version of an update the user hasn't seen yet.
+    @Published var pendingUpdate: String?
 
     var toggleDisplay: (DisplayItem.ID) -> Void = { _ in }
     var setThreshold: (TimeInterval) -> Void = { _ in }
@@ -67,6 +72,8 @@ final class AppModel: ObservableObject {
     /// Plays a combination full screen, without changing the settings.
     var preview: (WarningStyle, BlackoutAnimation) -> Void = { _, _ in }
     var openSettings: (SettingsPage) -> Void = { _ in }
+    var checkForUpdates: () -> Void = {}
+    var toggleUpdateChecks: () -> Void = {}
     var quit: () -> Void = {}
 }
 
