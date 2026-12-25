@@ -4,8 +4,9 @@ import AppKit
 /// lifted while the pointer is in the strip.
 ///
 /// Approach informed by TuckBar (MIT, Leland Dutcher): `visibleFrame` alone
-/// cannot tell that the bar is hidden in full screen on a notched display, so
-/// the Window Server's own menu bar window is consulted as well.
+/// cannot tell that the bar is hidden in full screen on a notched display, and
+/// in a running app it can go stale and leave out a bar that is showing, so the
+/// Window Server's own menu bar window decides when there is one.
 final class MenuBarCoverController {
     /// The Window Server's bar window for one display.
     struct BarWindow: Equatable {
@@ -236,10 +237,21 @@ final class MenuBarCoverController {
         point.x >= strip.minX && point.x < strip.maxX && point.y >= strip.minY && point.y <= strip.maxY
     }
 
-    /// Nil when there is no bar window for the display at all, so the caller
-    /// can fall back to `visibleFrame`. A hidden bar is either moved off the
-    /// top edge or left there transparent, depending on the macOS version.
-    static func isBarShowing(on display: CGRect, barWindows: [BarWindow]) -> Bool? {
+    /// The strip to cover, or nil when no bar is showing. `visibleFrame`
+    /// counts only when the display has no bar window at all.
+    static func strip(
+        frame: NSRect, visibleFrame: NSRect, display: CGRect, barWindows: [BarWindow]
+    ) -> NSRect? {
+        let reserved = strip(frame: frame, visibleFrame: visibleFrame)
+        guard let height = showingBarHeight(on: display, barWindows: barWindows) else { return reserved }
+        guard height > 0 else { return nil }
+        return reserved ?? NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+    }
+
+    /// Zero when the display's bar is hidden, nil when it has no bar window at
+    /// all. A hidden bar is either moved off the top edge or left there
+    /// transparent, depending on the macOS version.
+    static func showingBarHeight(on display: CGRect, barWindows: [BarWindow]) -> CGFloat? {
         let mine = barWindows.filter { window in
             window.bounds.width > 0
                 && window.bounds.midX >= display.minX && window.bounds.midX < display.maxX
@@ -249,9 +261,9 @@ final class MenuBarCoverController {
                 && window.bounds.height < display.height / 4
         }
         guard !mine.isEmpty else { return nil }
-        return mine.contains { window in
+        return mine.first { window in
             window.alpha > 0.05 && abs(window.bounds.minY - display.minY) <= 1
-        }
+        }?.bounds.height ?? 0
     }
 
     static func currentStrips(for screens: [NSScreen]) -> [CGDirectDisplayID: NSRect] {
@@ -259,8 +271,10 @@ final class MenuBarCoverController {
         var result: [CGDirectDisplayID: NSRect] = [:]
         for screen in screens {
             guard let id = screen.displayID,
-                  let strip = Self.strip(frame: screen.frame, visibleFrame: screen.visibleFrame),
-                  isBarShowing(on: CGDisplayBounds(id), barWindows: bars) != false else { continue }
+                  let strip = Self.strip(
+                      frame: screen.frame, visibleFrame: screen.visibleFrame,
+                      display: CGDisplayBounds(id), barWindows: bars
+                  ) else { continue }
             result[id] = strip
         }
         return result

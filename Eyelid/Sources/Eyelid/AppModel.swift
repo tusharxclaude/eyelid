@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published var animation: BlackoutAnimation = .crt
     @Published var isPaused = false
     @Published var launchAtLogin = false
+    /// macOS refused the last change to `launchAtLogin`.
+    @Published var isLaunchAtLoginRefused = false
     /// The shortcut is on but macOS refused to register it.
     @Published var isShortcutUnavailable = false
     @Published var preferences = Preferences()
@@ -69,6 +71,7 @@ final class AppModel: ObservableObject {
     var requestScreenRecording: () -> Void = {}
     var blackOutNow: () -> Void = {}
     var toggleLaunchAtLogin: () -> Void = {}
+    var openLoginItems: () -> Void = {}
     /// Plays a combination full screen, without changing the settings.
     var preview: (WarningStyle, BlackoutAnimation) -> Void = { _, _ in }
     var openSettings: (SettingsPage) -> Void = { _ in }

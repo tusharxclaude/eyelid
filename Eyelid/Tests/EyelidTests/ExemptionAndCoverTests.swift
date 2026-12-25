@@ -104,17 +104,38 @@ final class MenuBarCoverControllerTests: XCTestCase {
 
     func testBarPresence() {
         let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
-        func showing(y: CGFloat, alpha: Double) -> Bool? {
+        func height(y: CGFloat, alpha: Double) -> CGFloat? {
             let bar = MenuBarCoverController.BarWindow(
                 bounds: CGRect(x: 0, y: y, width: 1000, height: 24), alpha: alpha
             )
-            return MenuBarCoverController.isBarShowing(on: display, barWindows: [bar])
+            return MenuBarCoverController.showingBarHeight(on: display, barWindows: [bar])
         }
-        XCTAssertEqual(showing(y: 0, alpha: 1), true)
-        XCTAssertEqual(showing(y: 0, alpha: 0), false)
-        XCTAssertEqual(showing(y: -24, alpha: 1), false)
-        XCTAssertNil(showing(y: 800, alpha: 1))
-        XCTAssertNil(MenuBarCoverController.isBarShowing(on: display, barWindows: []))
+        XCTAssertEqual(height(y: 0, alpha: 1), 24)
+        XCTAssertEqual(height(y: 0, alpha: 0), 0)
+        XCTAssertEqual(height(y: -24, alpha: 1), 0)
+        XCTAssertNil(height(y: 800, alpha: 1))
+        XCTAssertNil(MenuBarCoverController.showingBarHeight(on: display, barWindows: []))
+    }
+
+    /// The bar was on screen while `visibleFrame` in the running app still
+    /// equalled the whole screen, so nothing was covered.
+    func testCoversShowingBarWhenVisibleFrameIsStale() {
+        let screen = NSRect(x: 0, y: 0, width: 3440, height: 1440)
+        let reserved = NSRect(x: 0, y: 0, width: 3440, height: 1410)
+        let expected = NSRect(x: 0, y: 1410, width: 3440, height: 30)
+        func strip(visible: NSRect, alpha: Double?) -> NSRect? {
+            let bars = alpha.map {
+                [MenuBarCoverController.BarWindow(bounds: CGRect(x: 0, y: 0, width: 3440, height: 30), alpha: $0)]
+            }
+            return MenuBarCoverController.strip(
+                frame: screen, visibleFrame: visible, display: screen, barWindows: bars ?? []
+            )
+        }
+        XCTAssertEqual(strip(visible: screen, alpha: 1), expected)
+        XCTAssertEqual(strip(visible: reserved, alpha: 1), expected)
+        XCTAssertNil(strip(visible: reserved, alpha: 0), "hidden in full screen on a notched display")
+        XCTAssertEqual(strip(visible: reserved, alpha: nil), expected)
+        XCTAssertNil(strip(visible: screen, alpha: nil))
     }
 
     func testCreatesAndRemovesOneWindowPerScreen() throws {
