@@ -11,11 +11,11 @@ struct ProtectionPage: View {
                 .foregroundColor(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
-            SectionLabel("Static areas")
+            SectionLabel("Static Areas")
                 .padding(.top, 4)
             staticAreas
 
-            SectionLabel("Menu bar")
+            SectionLabel("Menu Bar")
                 .padding(.top, 10)
             menuBar
 
@@ -41,7 +41,7 @@ struct ProtectionPage: View {
                         .foregroundColor(Theme.textPrimary)
                     caption("You may need to reopen the app after allowing it. Pictures are only read in memory, never saved.")
                     Button("Allow Screen Recording…") { model.requestScreenRecording() }
-                        .buttonStyle(ThemeButtonStyle(prominent: true))
+                        .themeButtonStyle(prominent: true)
                 }
 
                 if model.preferences.dimStaticAreas {
@@ -107,7 +107,7 @@ struct ProtectionPage: View {
                                 .foregroundColor(Theme.textPrimary)
                             Spacer(minLength: 12)
                             Button("Ignore") { ignore(app.id) }
-                                .buttonStyle(ThemeButtonStyle())
+                                .themeButtonStyle()
                                 .accessibilityLabel("Ignore \(app.name)")
                         }
                     }

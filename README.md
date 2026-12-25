@@ -7,7 +7,7 @@ A macOS menu bar app that protects an OLED display from burn-in by blacking it o
 [![CI](https://github.com/tusharxclaude/oled-protection/actions/workflows/ci.yml/badge.svg)](https://github.com/tusharxclaude/oled-protection/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-<img src="docs/images/menu.png" alt="Eyelid menu bar dropdown, showing the selected OLED display, blackout threshold, launch-at-login toggle, and pause control" width="280">
+<img src="docs/images/menu.png" alt="Eyelid menu bar panel, showing the time until blackout, a pause button, a switch for each display, and buttons to preview or start a blackout" width="280">
 
 ## Why
 
@@ -17,7 +17,7 @@ OLED panels can develop permanent burn-in from static content left on screen too
 
 - **Idle blackout** — after a configurable idle threshold, blacks out your selected OLED display(s) with true black (zero photon emission), dismissed instantly by any real keyboard/mouse input or the Escape key.
 - **Pre-blackout warning** — for the last 10 seconds, a notch drops from the top of each selected display with a countdown ring. Any real input cancels it. Prefer something else? Pick Edge Glow, Countdown Beam, or Off in the gallery.
-- **Blackout animations** — the picture goes out like an old CRT television (or Iris Close, Pixel Dissolve, Melt, Venetian Blinds, Warp Out, Fade to Black, None). CRT Squeeze squeezes the real picture, and needs Screen Recording; without it, it plays the plain CRT animation. Pick one in **Settings → Animations**, a gallery where each plays as a live miniature and can be tried full screen. Reduce Motion always gets the plain fade.
+- **Blackout animations** — the picture goes out like an old CRT television (or Iris Close, Pixel Dissolve, Melt, Venetian Blinds, Warp Out, Fade to Black, None). CRT Squeeze squeezes the real picture, and needs Screen Recording; without it, it plays the plain CRT animation. Pick one in **Settings → Animations**, a gallery where each plays under the pointer and can be tried full screen. Reduce Motion always gets the plain fade.
 - **Meeting exemption** — suppresses blackout while any input device is actively captured (a proxy for "in a call"), so it won't fire mid-meeting even if you're not typing.
 - **Video exemption** — suppresses blackout while an app keeps the display awake for video or slides (public IOKit power assertions). Keep-awake utilities such as Amphetamine are ignored by default, and you can ignore other apps. When an exemption ends, the idle clock starts fresh.
 - **Menu bar cover** — optionally covers the menu bar on your selected displays, black or dimmed. It lifts while the pointer is over it. Off by default.
@@ -27,6 +27,7 @@ OLED panels can develop permanent burn-in from static content left on screen too
 - **Real-input filtering** — distinguishes genuine hardware input from synthetic/injected events (e.g. cursor-jiggler utilities), so those tools can't defeat the protection they're meant to bypass.
 - **Per-display selection** — choose which displays get blackout protection; multi-monitor setups with a mix of OLED and non-OLED panels are supported.
 - **Blackout Pause** — suspends protection for 15 min, 30 min, 1 h or 2 h (your last choice is remembered), or until you resume it. Pausing also lifts the menu bar cover and static area dimming. While paused, the menu bar icon is greyed out and counts down to when protection resumes.
+- **Liquid Glass** — on macOS 26 and later, the panel, sidebar and controls are the system's own glass. Earlier versions keep the plain dark look.
 - **Launch at login**, configurable idle thresholds, and a menu bar status item — no Dock icon.
 
 See [SPEC.md](SPEC.md) for the full design spec (including cut/future ideas) and [CONTEXT.md](CONTEXT.md) for the project's domain vocabulary.
@@ -52,7 +53,7 @@ Screen Recording is optional. Only Static Area Dimming and the CRT Squeeze anima
 
 ## Build from source
 
-Requires macOS 13+ and Xcode (Swift toolchain).
+Requires Xcode 26 or later. The app itself runs on macOS 13+.
 
 ```bash
 git clone https://github.com/tusharxclaude/oled-protection.git

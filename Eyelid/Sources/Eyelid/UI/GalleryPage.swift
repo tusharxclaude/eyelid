@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Every Blackout Animation and warning style as a live miniature.
+/// Every Blackout Animation and warning style as a miniature that plays under
+/// the pointer.
 struct GalleryPage: View {
     @ObservedObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -28,11 +29,10 @@ struct GalleryPage: View {
             SectionLabel("Blackout Animation")
                 .padding(.top, 8)
             LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(Array(BlackoutAnimation.allCases.enumerated()), id: \.element) { index, animation in
+                ForEach(BlackoutAnimation.allCases, id: \.self) { animation in
                     GalleryTile(
                         title: animation.title,
                         subject: .animation(animation),
-                        index: index,
                         reduceMotion: reduceMotion,
                         isSelected: model.animation == animation,
                         locked: animation.needsScreenRecording && !model.hasScreenRecording,
@@ -50,11 +50,10 @@ struct GalleryPage: View {
             SectionLabel("Warning Before Blackout")
                 .padding(.top, 16)
             LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(Array(WarningStyle.allCases.enumerated()), id: \.element) { index, style in
+                ForEach(WarningStyle.allCases, id: \.self) { style in
                     GalleryTile(
                         title: style.title,
                         subject: .warning(style),
-                        index: index,
                         reduceMotion: reduceMotion,
                         isSelected: model.warningStyle == style,
                         select: { model.setWarningStyle(style) },
@@ -69,7 +68,6 @@ struct GalleryPage: View {
 private struct GalleryTile: View {
     let title: String
     let subject: AnimationTileView.Subject
-    let index: Int
     let reduceMotion: Bool
     let isSelected: Bool
     var locked = false
@@ -82,7 +80,7 @@ private struct GalleryTile: View {
         let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
         Button(action: select) {
             VStack(alignment: .leading, spacing: 8) {
-                AnimationTileView(subject: subject, index: index, reduceMotion: reduceMotion)
+                AnimationTileView(subject: subject, isPlaying: hovering && !reduceMotion)
                     .aspectRatio(1.6, contentMode: .fit)
                     .clipShape(shape)
                     .allowsHitTesting(false)
@@ -125,7 +123,7 @@ private struct GalleryTile: View {
                         Button(action: play) {
                             Label("Play full screen", systemImage: "play.fill")
                         }
-                        .buttonStyle(ThemeButtonStyle(prominent: true))
+                        .floatingButtonStyle()
                         .padding(8)
                         .transition(.opacity)
                     }

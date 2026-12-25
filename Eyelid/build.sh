@@ -2,14 +2,43 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-swift build -c release --arch arm64 --arch x86_64
+# macOS picks the look of an app by the SDK recorded in its binary, and Swift
+# 6.4 records the deployment target (13.0) instead. Without the real version
+# the app gets the look from before macOS 26, with no Liquid Glass.
+MIN_OS="$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)"
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+if [ "${SDK%%.*}" -lt 26 ]; then
+    echo "Building Eyelid needs Xcode 26 or later (found the macOS $SDK SDK)." >&2
+    exit 1
+fi
+BUILD=(swift build -c release --arch arm64 --arch x86_64
+    -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_OS" -Xlinker "$SDK")
+"${BUILD[@]}"
+BINARY="$("${BUILD[@]}" --show-bin-path)/Eyelid"
+
+for arch in arm64 x86_64; do
+    if ! vtool -arch "$arch" -show-build "$BINARY" | grep -q "sdk $SDK"; then
+        echo "The $arch binary was not stamped with the macOS $SDK SDK." >&2
+        exit 1
+    fi
+done
 
 APP=Eyelid.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/apple/Products/Release/Eyelid "$APP/Contents/MacOS/Eyelid"
+cp "$BINARY" "$APP/Contents/MacOS/Eyelid"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Writes Assets.car with the layered icon, its flattened sizes for macOS 13 to
+# 15, and AppIcon.icns. Full paths, because actool runs in a background
+# service that can still be in another folder.
+xcrun actool "$PWD/Resources/AppIcon.icon" --compile "$PWD/$APP/Contents/Resources" \
+    --app-icon AppIcon --platform macosx --minimum-deployment-target "$MIN_OS" \
+    --output-partial-info-plist "$PWD/.build/icon.plist" \
+    --errors --warnings --output-format human-readable-text
+if [ ! -f "$APP/Contents/Resources/Assets.car" ]; then
+    echo "actool did not produce the app icon." >&2
+    exit 1
+fi
 
 # Prefer a real signing identity over ad-hoc (`-sign -`): ad-hoc signatures
 # are derived from the binary's own hash, so they change on every rebuild

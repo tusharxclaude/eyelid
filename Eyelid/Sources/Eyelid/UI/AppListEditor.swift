@@ -31,6 +31,7 @@ struct AppListEditor: View {
                     }
                 }
             }
+            .themeMenuStyle()
             .fixedSize()
             // Picks up apps opened since the page appeared.
             .onHover { _ in refresh() }

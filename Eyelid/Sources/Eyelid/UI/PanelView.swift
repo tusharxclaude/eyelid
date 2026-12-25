@@ -61,7 +61,7 @@ struct PanelView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(ThemeButtonStyle())
+            .themeButtonStyle()
 
             divider
 
@@ -80,8 +80,18 @@ struct PanelView: View {
         }
         .padding(14)
         .frame(width: 280)
-        .background(Theme.background)
+        .background(background)
         .preferredColorScheme(.dark)
+    }
+
+    /// The popover is glass on macOS 26 and later. This only dims it, as the
+    /// amber and the dimmer text would be lost over a bright wallpaper.
+    @ViewBuilder private var background: some View {
+        if #available(macOS 26, *) {
+            Theme.background.opacity(0.6).ignoresSafeArea()
+        } else {
+            Theme.background
+        }
     }
 
     private var divider: some View {

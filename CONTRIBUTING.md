@@ -8,7 +8,7 @@ Open a [GitHub issue](https://github.com/tusharxclaude/oled-protection/issues). 
 
 ## Development setup
 
-Requires macOS 13+ and Xcode.
+Requires Xcode 26 or later. The app itself runs on macOS 13+.
 
 ```bash
 git clone https://github.com/tusharxclaude/oled-protection.git
@@ -17,7 +17,7 @@ swift build
 swift test
 ```
 
-`./build.sh` produces a runnable `Eyelid.app` for manual testing.
+`./build.sh` produces a runnable `Eyelid.app` for manual testing. Use it to check anything visual: a plain `swift build` can record the wrong SDK version, and macOS then draws the app without Liquid Glass (see [ADR 0006](docs/adr/0006-liquid-glass-from-system-controls.md)).
 
 ## Making changes
 

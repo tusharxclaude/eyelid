@@ -17,6 +17,25 @@ struct PauseControl: View {
     var fill = false
 
     var body: some View {
+        if #available(macOS 26, *), !model.isPaused {
+            splitButton
+        } else {
+            buttons
+        }
+    }
+
+    @available(macOS 26, *)
+    private var splitButton: some View {
+        Menu("Pause for \(Self.title(model.preferences.pauseLength))") {
+            lengths
+        } primaryAction: {
+            model.pause(model.preferences.pauseLength)
+        }
+        .themeMenuStyle()
+        .buttonSizing(fill ? .flexible : .fitted)
+    }
+
+    private var buttons: some View {
         HStack(spacing: 4) {
             Button {
                 if model.isPaused {
@@ -28,7 +47,7 @@ struct PauseControl: View {
                 Text(model.isPaused ? "Resume Now" : "Pause for \(Self.title(model.preferences.pauseLength))")
                     .frame(maxWidth: fill ? .infinity : nil)
             }
-            .buttonStyle(ThemeButtonStyle(prominent: model.isPaused))
+            .themeButtonStyle(prominent: model.isPaused)
 
             if !model.isPaused {
                 lengthMenu
@@ -39,9 +58,7 @@ struct PauseControl: View {
     private var lengthMenu: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return Menu {
-            ForEach(Preferences.pauseLengths, id: \.self) { length in
-                Button(Self.title(length)) { model.pause(length) }
-            }
+            lengths
         } label: {
             Image(systemName: "chevron.down")
         }
@@ -51,6 +68,12 @@ struct PauseControl: View {
         .background(shape.fill(Theme.cardFill))
         .overlay(shape.strokeBorder(Theme.cardStroke, lineWidth: 1))
         .accessibilityLabel("Choose pause length")
+    }
+
+    private var lengths: some View {
+        ForEach(Preferences.pauseLengths, id: \.self) { length in
+            Button(Self.title(length)) { model.pause(length) }
+        }
     }
 
     private static func title(_ length: TimeInterval) -> String {

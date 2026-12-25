@@ -6,6 +6,8 @@
     <string>Eyelid</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <!-- Predates the rename from OLED Guard. Keep it: changing it resets
          saved settings and the Input Monitoring grant. -->
     <key>CFBundleIdentifier</key>

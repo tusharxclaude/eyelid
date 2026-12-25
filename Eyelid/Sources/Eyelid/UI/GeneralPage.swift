@@ -60,7 +60,7 @@ struct GeneralPage: View {
                 }
             }
 
-            SectionLabel("Screen time saved")
+            SectionLabel("Screen Time Saved")
                 .padding(.top, 10)
             ScreenTimeCard(week: model.blackoutWeek, total: model.blackoutTotal)
         }

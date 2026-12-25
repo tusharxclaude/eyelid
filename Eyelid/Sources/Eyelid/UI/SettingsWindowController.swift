@@ -1,14 +1,27 @@
 import AppKit
 import SwiftUI
 
-/// Owns the one settings window, made on first use.
-final class SettingsWindowController {
+/// Owns the one settings window. It exists only while open: kept around, its
+/// views would hold their memory and redraw the countdown every second.
+final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let model: AppModel
     private let router = SettingsRouter()
     private var window: NSWindow?
+    /// Reopens where it was closed.
+    private var lastFrame: NSRect?
 
     init(model: AppModel) {
         self.model = model
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window else { return }
+        lastFrame = window.frame
+        self.window = nil
+        // Not while AppKit is still closing it.
+        DispatchQueue.main.async {
+            window.contentView = nil
+        }
     }
 
     func show(_ page: SettingsPage) {
@@ -39,7 +52,12 @@ final class SettingsWindowController {
         window.contentView = hosting
         window.setContentSize(size)
         window.contentMinSize = NSSize(width: 820, height: 560)
-        window.center()
+        if let lastFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(lastFrame) }) {
+            window.setFrame(lastFrame, display: false)
+        } else {
+            window.center()
+        }
+        window.delegate = self
         return window
     }
 }

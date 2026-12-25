@@ -10,8 +10,14 @@ enum Theme {
     static let divider = Color.white.opacity(0.07)
     static let background = Color(red: 0.045, green: 0.038, blue: 0.035)
     static let accent = Color(red: 0.93, green: 0.63, blue: 0.33)
+    /// The accent, dark enough for the white labels of system controls.
+    static let accentFill = Color(red: 0.66, green: 0.39, blue: 0.14)
     static let plum = Color(red: 0.45, green: 0.22, blue: 0.45)
-    static let cardRadius: CGFloat = 10
+    /// Rounder on macOS 26 and later, to sit well inside its rounder windows.
+    static let cardRadius: CGFloat = {
+        if #available(macOS 26, *) { return 16 }
+        return 10
+    }()
     static let hover = Animation.easeOut(duration: 0.15)
 }
 
@@ -32,9 +38,12 @@ struct Backdrop: View {
     }
 }
 
+/// A group of settings. A plain fill, never glass: Liquid Glass is for
+/// controls and navigation that float above content like this.
 struct Card<Content: View>: View {
     var highlighted = false
     @ViewBuilder var content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
@@ -42,7 +51,12 @@ struct Card<Content: View>: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(Theme.cardFill))
-            .overlay(shape.strokeBorder(highlighted ? Theme.accent.opacity(0.55) : Theme.cardStroke, lineWidth: 1))
+            .overlay(shape.strokeBorder(stroke, lineWidth: 1))
+    }
+
+    private var stroke: Color {
+        if highlighted { return Theme.accent.opacity(contrast == .increased ? 1 : 0.55) }
+        return contrast == .increased ? Theme.textTertiary : Theme.cardStroke
     }
 }
 
@@ -54,16 +68,64 @@ struct SectionLabel: View {
     }
 
     var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .kerning(1.1)
-            .textCase(.uppercase)
+        label
             .foregroundColor(Theme.accent.opacity(0.85))
             .accessibilityAddTraits(.isHeader)
     }
+
+    @ViewBuilder private var label: some View {
+        if #available(macOS 26, *) {
+            Text(text)
+                .font(.callout.weight(.semibold))
+        } else {
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .kerning(1.1)
+                .textCase(.uppercase)
+        }
+    }
 }
 
-struct ThemeButtonStyle: ButtonStyle {
+extension View {
+    /// The app's button look: the system's own on macOS 26 and later, where
+    /// it matches Liquid Glass, and `ThemeButtonStyle` before that.
+    @ViewBuilder func themeButtonStyle(prominent: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            if prominent {
+                buttonStyle(.borderedProminent)
+                    .tint(Theme.accentFill)
+                    .controlSize(.large)
+            } else {
+                buttonStyle(.bordered)
+                    .controlSize(.large)
+            }
+        } else {
+            buttonStyle(ThemeButtonStyle(prominent: prominent))
+        }
+    }
+
+    /// `themeButtonStyle` for a menu. Menus keep their default look before
+    /// macOS 26.
+    @ViewBuilder func themeMenuStyle() -> some View {
+        if #available(macOS 26, *) {
+            menuStyle(.button).themeButtonStyle()
+        } else {
+            self
+        }
+    }
+
+    /// For a button floating over a picture, the one place in the content
+    /// that calls for glass.
+    @ViewBuilder func floatingButtonStyle() -> some View {
+        if #available(macOS 26, *) {
+            buttonStyle(.glass)
+        } else {
+            buttonStyle(ThemeButtonStyle(prominent: true))
+        }
+    }
+}
+
+private struct ThemeButtonStyle: ButtonStyle {
     var prominent = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -106,6 +168,21 @@ struct SegmentedChoice<Value: Hashable>: View {
     let select: (Value) -> Void
 
     var body: some View {
+        if #available(macOS 26, *) {
+            Picker("", selection: Binding(get: { selection }, set: select)) {
+                ForEach(options, id: \.self) { Text(title($0)).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.large)
+            .buttonSizing(.flexible)
+            .tint(Theme.accentFill)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { option in
                 let selected = option == selection

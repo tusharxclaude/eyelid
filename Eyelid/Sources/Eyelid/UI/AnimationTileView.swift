@@ -2,8 +2,9 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// A looping miniature of one `BlackoutAnimation` or `WarningStyle`, drawn by
-/// the same `OverlayRenderer` as the real overlay.
+/// A miniature of one `BlackoutAnimation` or `WarningStyle`, drawn by the same
+/// `OverlayRenderer` as the real overlay. A frozen frame until it is played:
+/// a gallery of loops keeps the window server busy all the time.
 struct AnimationTileView: NSViewRepresentable {
     enum Subject: Equatable {
         case animation(BlackoutAnimation)
@@ -11,16 +12,14 @@ struct AnimationTileView: NSViewRepresentable {
     }
 
     let subject: Subject
-    /// Position in its grid, to stagger the loops.
-    let index: Int
-    let reduceMotion: Bool
+    let isPlaying: Bool
 
     func makeNSView(context: Context) -> AnimationTileNSView {
-        AnimationTileNSView(subject: subject, index: index, reduceMotion: reduceMotion)
+        AnimationTileNSView(subject: subject, isPlaying: isPlaying)
     }
 
     func updateNSView(_ view: AnimationTileNSView, context: Context) {
-        view.configure(subject: subject, reduceMotion: reduceMotion)
+        view.configure(subject: subject, isPlaying: isPlaying)
     }
 
     static func dismantleNSView(_ view: AnimationTileNSView, coordinator: ()) {
@@ -34,11 +33,12 @@ final class AnimationTileNSView: NSView {
     /// Long enough on the desktop and short enough on black that a glance at
     /// the gallery doesn't find mostly black tiles.
     private static let desktopRest: TimeInterval = 1.8
+    /// Before the first loop, which should answer the pointer quickly.
+    private static let firstDesktopRest: TimeInterval = 0.3
     private static let hold: TimeInterval = 0.4
 
     private var subject: AnimationTileView.Subject
-    private let index: Int
-    private var reduceMotion: Bool
+    private var isPlaying: Bool
 
     /// The virtual desktop, scaled to fit the tile.
     private let host = CALayer()
@@ -47,10 +47,9 @@ final class AnimationTileNSView: NSView {
     private var timers: [Timer] = []
     private var isActive = false
 
-    init(subject: AnimationTileView.Subject, index: Int, reduceMotion: Bool) {
+    init(subject: AnimationTileView.Subject, isPlaying: Bool) {
         self.subject = subject
-        self.index = index
-        self.reduceMotion = reduceMotion
+        self.isPlaying = isPlaying
         super.init(frame: .zero)
 
         // Layer-hosting, so the layer exists right away.
@@ -65,7 +64,7 @@ final class AnimationTileNSView: NSView {
             host.bounds = CGRect(origin: .zero, size: Self.desktopSize)
             host.position = .zero
             host.masksToBounds = true
-            Self.drawDesktop(in: host)
+            host.contents = Self.desktopImage
             layer?.addSublayer(host)
         }
     }
@@ -111,10 +110,10 @@ final class AnimationTileNSView: NSView {
         refresh()
     }
 
-    func configure(subject: AnimationTileView.Subject, reduceMotion: Bool) {
-        guard subject != self.subject || reduceMotion != self.reduceMotion else { return }
+    func configure(subject: AnimationTileView.Subject, isPlaying: Bool) {
+        guard subject != self.subject || isPlaying != self.isPlaying else { return }
         self.subject = subject
-        self.reduceMotion = reduceMotion
+        self.isPlaying = isPlaying
         stop()
         refresh()
     }
@@ -131,10 +130,10 @@ final class AnimationTileNSView: NSView {
         let visible = window?.occlusionState.contains(.visible) == true
         if visible && !isActive {
             isActive = true
-            if reduceMotion {
-                showStill()
+            if isPlaying {
+                startCycle(desktopRest: Self.firstDesktopRest)
             } else {
-                schedule(after: Double(index % 8) * 0.35) { $0.startCycle() }
+                showStill()
             }
         } else if !visible && isActive {
             stop()
@@ -147,17 +146,17 @@ final class AnimationTileNSView: NSView {
         clearOverlay()
     }
 
-    private var lead: TimeInterval {
+    private func lead(desktopRest: TimeInterval = desktopRest) -> TimeInterval {
         switch subject {
-        case .animation(let animation): return animation.duration + Self.desktopRest
+        case .animation(let animation): return animation.duration + desktopRest
         case .warning: return Self.warningLead
         }
     }
 
-    private func startCycle() {
+    private func startCycle(desktopRest: TimeInterval = desktopRest) {
         cancelTimers()
         clearOverlay()
-        let lead = self.lead
+        let lead = self.lead(desktopRest: desktopRest)
         installOverlay(lead: lead)
 
         switch subject {
@@ -176,10 +175,10 @@ final class AnimationTileNSView: NSView {
         schedule(after: lead + Self.hold) { $0.startCycle() }
     }
 
-    /// Reduce Motion: one representative frame, frozen.
+    /// One representative frame, frozen.
     private func showStill() {
         clearOverlay()
-        let lead = self.lead
+        let lead = self.lead()
         installOverlay(lead: lead)
 
         let elapsed: TimeInterval
@@ -220,7 +219,7 @@ final class AnimationTileNSView: NSView {
                 geometry: OverlayGeometry(size: Self.desktopSize, scale: window?.backingScaleFactor ?? 2),
                 lead: lead,
                 reduceMotion: false,
-                snapshot: animation.needsScreenRecording ? Self.desktopSnapshot : nil
+                snapshot: animation.needsScreenRecording ? Self.desktopImage : nil
             )
         }
     }
@@ -266,19 +265,22 @@ final class AnimationTileNSView: NSView {
 
     // MARK: - Mock desktop
 
-    /// Stands in for the screen capture `crtSqueeze` squeezes.
-    private static let desktopSnapshot: CGImage? = {
+    /// One picture shared by every tile, which also stands in for the screen
+    /// capture `crtSqueeze` squeezes.
+    private static let desktopImage: CGImage? = {
         let desktop = CALayer()
         let size = AnimationTileNSView.desktopSize
         desktop.frame = CGRect(origin: .zero, size: size)
         AnimationTileNSView.drawDesktop(in: desktop)
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
-                  data: nil, width: Int(size.width), height: Int(size.height),
+                  data: nil, width: Int(size.width / 2), height: Int(size.height / 2),
                   bitsPerComponent: 8, bytesPerRow: 0, space: space,
                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               )
         else { return nil }
+        // Half size is still sharper than a tile on a Retina display.
+        context.scaleBy(x: 0.5, y: 0.5)
         desktop.render(in: context)
         return context.makeImage()
     }()
